@@ -113,6 +113,36 @@ import * as THREE from 'three';
 window.__zenLoaded = true;
 
 // ================================================================ Version 1 · Schiessstand
+// Werbeplakat für Cambiora (Währungsrechner-App des Autors), als Canvas gezeichnet, ohne Bilddatei
+function cambioraPoster(w, h) {
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 320;
+  const x = cv.getContext('2d'), TERRA = '#C8401A', CREAM = '#FFF4EC';
+  x.fillStyle = CREAM; x.fillRect(0, 0, 1024, 320);
+  x.strokeStyle = TERRA; x.lineWidth = 10; x.strokeRect(5, 5, 1014, 310);
+  // App-Icon: Münze mit C und zwei Querstrichen auf Terrakotta
+  const S = 232, ix = 46, iy = 44, cx = ix + S / 2, cy = iy + S / 2;
+  x.fillStyle = TERRA; x.beginPath(); x.roundRect(ix, iy, S, S, S * 0.23); x.fill();
+  x.strokeStyle = CREAM; x.lineWidth = S * 0.06; x.setLineDash([S * 0.052, S * 0.022]);
+  x.beginPath(); x.arc(cx, cy, S * 0.3, 0, 6.2832); x.stroke(); x.setLineDash([]);
+  x.fillStyle = CREAM; x.beginPath(); x.arc(cx, cy, S * 0.245, 0, 6.2832); x.fill();
+  x.strokeStyle = TERRA; x.lineWidth = S * 0.046;
+  x.beginPath(); x.arc(cx + S * 0.015, cy, S * 0.115, 0.85, 6.2832 - 0.85); x.stroke();
+  x.fillStyle = TERRA;
+  x.fillRect(cx - S * 0.17, cy - S * 0.052, S * 0.19, S * 0.032);
+  x.fillRect(cx - S * 0.17, cy + S * 0.02, S * 0.19, S * 0.032);
+  // Schrift
+  x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+  x.fillStyle = '#1d1e21'; x.font = '700 124px system-ui, sans-serif'; x.fillText('Cambiora', 318, 150);
+  x.fillStyle = '#4a4c52'; x.font = '500 47px system-ui, sans-serif'; x.fillText('Währungsrechner · offline', 322, 218);
+  x.fillStyle = TERRA; x.font = '600 44px system-ui, sans-serif'; x.fillText('cambiora.com', 322, 278);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const g = new THREE.Group();
+  const back = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, h + 0.3, 0.12), new THREE.MeshLambertMaterial({ color: '#6e5236' }));
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: tex }));
+  face.position.z = 0.07; g.add(back, face);
+  return g;
+}
+
 function startClassic() {
   // ---------------------------------------------------------------- Konstanten
   const GAME_NAME = 'Zen Sniper · Version 1';
@@ -306,6 +336,7 @@ function startClassic() {
   const berm = new THREE.Mesh(new THREE.BoxGeometry(BERM_W, BERM_H, 5), lam('#c4a777')); scene.add(berm);
   const bermTop = new THREE.Mesh(new THREE.BoxGeometry(BERM_W + 2, 0.6, 6), lam('#7fa556')); scene.add(bermTop);
   const bermMarks = [];
+  { const ad = cambioraPoster(12, 3.75); ad.position.set(16.5, -0.6, 2.58); berm.add(ad); }   // Plakat am Kugelfang rechts vom Ziel, wandert mit (links würde der nahe Windsack davorstehen)
 
   function makeWindsock(scale) {
     const g = new THREE.Group();
@@ -1063,6 +1094,14 @@ function startValley() {
       const board = new THREE.Mesh(boardG, new THREE.MeshLambertMaterial({ map: textTexture(String(d), 128, 64, '#2c3136', '#f6f1e3', '500 44px system-ui, sans-serif') }));
       board.position.set(sx, sy + 1.55, sz + 0.06); board.castShadow = true; scene.add(board);
     });
+  }
+
+  // Plakatwand links der Bahn, kurz vor dem ersten Ziel
+  {
+    const ax = -13, az = -95, ay = heightAt(ax, az), ad = cambioraPoster(6, 1.875);
+    ad.position.set(ax, ay + 2.75, az); ad.rotation.y = Math.atan2(-ax, -az);
+    for (const sx of [-2.2, 2.2]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.9, 0.16), frameWood); p.position.set(sx, -2.3, -0.1); p.castShadow = true; ad.add(p); }
+    ad.children[0].castShadow = true; scene.add(ad);
   }
 
   const target = new THREE.Group();        // aktives Ziel, fährt seitlich
