@@ -17,6 +17,8 @@ Beim Start wählst du, welche Version du spielen möchtest.
 
 Beide Versionen haben eine realistische Grafik mit Himmelsfoto, Texturen und realistischen Modellen und laden dafür 12 bis 19 MB. Auf schwächeren Rechnern lässt sich die Grafik im Menü mit der Taste G auf «niedrig» stellen (keine Schatten, weniger Gras).
 
+Im Menü wählst du mit der Taste W das Wetter: klar, Abend, Regen, Nebel oder zufällig. Es ändert Himmel, Licht, Sichtweite, Luftflimmern und Geräusche, die Flugbahn bleibt gleich.
+
 ## So wird gespielt
 
 - Jeder Treffer führt zur nächsten Stufe: mehr Distanz, mehr Wind, später bewegte Ziele.

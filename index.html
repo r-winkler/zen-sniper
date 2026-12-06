@@ -57,7 +57,11 @@
   #panel .hint { margin: 16px 0 0; font-size: 12px; opacity: .6; letter-spacing: .04em; }
   #switch { display: none; position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); padding: 7px 16px; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; border: 1px solid rgba(244,239,228,.3); border-radius: 16px; background: rgba(27,27,23,.85); opacity: .8; }
   #note { display: none; position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 30; padding: 6px 14px; font-size: 12px; letter-spacing: .06em; color: #e9e4d6; background: rgba(20, 20, 18, .72); border: 1px solid rgba(240, 217, 160, .35); border-radius: 4px; pointer-events: none; }
-  #quality { cursor: pointer; text-decoration: underline; }
+  #quality, #mood { cursor: pointer; text-decoration: underline; }
+  #ad { position: absolute; bottom: 24px; right: 26px; font-size: 12px; letter-spacing: .06em; color: #e9e4d6; opacity: .7; text-decoration: none; cursor: pointer; }
+  #ad b { font-weight: 500; color: #f0d9a0; }
+  #ad:hover { opacity: 1; text-decoration: underline; }
+  @media (max-width: 820px) { #ad { bottom: 62px; right: 50%; transform: translateX(50%); white-space: nowrap; } }
   #switch:hover { opacity: 1; border-color: #f0d9a0; color: #f0d9a0; }
   kbd { font: inherit; font-size: 13px; padding: 1px 6px; border: 1px solid rgba(244,239,228,.35); border-radius: 4px; }
 </style>
@@ -100,7 +104,7 @@
 </div>
 
 <div id="note"></div>
-<div id="overlay"><div id="panel"><h1>Zen Sniper</h1><p class="sub">Lädt …</p></div><div id="switch">Version wechseln</div></div>
+<div id="overlay"><div id="panel"><h1>Zen Sniper</h1><p class="sub">Lädt …</p></div><div id="switch">Version wechseln</div><a id="ad" href="https://cambiora.com" target="_blank" rel="noopener">Auch vom Autor: <b>Cambiora</b>, der Währungsrechner ↗</a></div>
 
 <script>
   // Hinweis, falls three.js nicht geladen werden konnte (z. B. ohne Internet).
@@ -303,18 +307,59 @@ function vnoise(x, y) {
 }
 const fbm = (x, y) => vnoise(x, y) * 0.55 + vnoise(x * 2.1 + 7.3, y * 2.1 + 3.1) * 0.3 + vnoise(x * 4.3 + 13.7, y * 4.3 + 17.9) * 0.15;
 
+// Wetter und Tageszeit. Jede Stimmung hat ihr eigenes Himmelsfoto, dazu passend Sonnenstand, Lichtfarben und Dunst.
+//   sunU, el   wo die Sonne im Foto steht: Anteil der Bildbreite und Höhe über dem Horizont in Grad
+//   az         Richtung, aus der die Sonne im Spiel scheint (Grad, 0 = geradeaus, positiv = rechts); ohne Angabe wie am Mittag
+//   fog        Sichtweite im Verhältnis zum klaren Tag, mirage: Stärke des Luftflimmerns im Zielfernrohr
+const MOODS = {
+  klar:  { label: 'klar', sky: 'sky.jpg', sunU: 0.598, el: 42.5, sun: 0xfff1dd, sunI: 3.0, skyC: 0xcfe0ff, groundC: 0x8f7b52, hemiI: 1.5, fillI: 1.1, env: 0.55, haze: '#d3dee8', fog: 1, mirage: 1 },
+  abend: { label: 'Abend', sky: 'sky_evening.jpg', sunU: 0.62, el: 13, az: -120, sun: 0xffb673, sunI: 2.8, skyC: 0xaec2ea, groundC: 0x75634c, hemiI: 0.85, fillI: 0.35, env: 0.5, haze: '#a9b4b8', fog: 1, mirage: 0.4 },
+  regen: { label: 'Regen', sky: 'sky_rain.jpg', sunU: 0.587, el: 50, sun: 0xdfe6ee, sunI: 0.55, skyC: 0xc9d2de, groundC: 0x6f6a5c, hemiI: 1.5, fillI: 0.3, env: 0.6, haze: '#8a9099', fog: 0.4, mirage: 0.1, rain: true },
+  nebel: { label: 'Nebel', sky: 'sky_fog.jpg', sunU: 0.634, el: 43.9, sun: 0xfff4e4, sunI: 1.0, skyC: 0xe3e8ee, groundC: 0x8c8573, hemiI: 1.7, fillI: 0.5, env: 0.6, haze: '#d2d5da', fog: 0.14, mirage: 0.2 },
+};
+let MOOD = MOODS.klar;                                  // die Versionswahl setzt die gewählte Stimmung vor dem Start
+// Sonnenrichtung im Spiel und der Winkel, um den das Himmelsfoto gedreht wird, damit seine Sonne dort steht
+function moodSun(defaultAz) {
+  const azDeg = MOOD.az ?? defaultAz, az = THREE.MathUtils.degToRad(azDeg), el = THREE.MathUtils.degToRad(MOOD.el);
+  return { dir: new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)), turn: 360 * MOOD.sunU - 90 - azDeg };
+}
+// Dunst je Level: bei Regen und Nebel reicht die Sicht weniger weit, das Ziel bleibt aber erkennbar
+function moodFog(fog, near, far, dist) { fog.near = near * MOOD.fog; fog.far = Math.max(far * MOOD.fog, dist * 2.2); }
+// Regen: Striche in einem Kasten um die Kamera, die fallen, vom Seitenwind schräg gestellt werden und oben wieder eintreten
+function makeRain(scene) {
+  const N = LOW ? 700 : 1800, R = 16, H = 14, FALL = 9, LEN = 0.032;
+  const p = new Float32Array(N * 3), pos = new Float32Array(N * 6);
+  for (let i = 0; i < N; i++) { p[i * 3] = (Math.random() * 2 - 1) * R; p[i * 3 + 1] = Math.random() * H; p[i * 3 + 2] = (Math.random() * 2 - 1) * R; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xd6dde4, transparent: true, opacity: 0.26, depthWrite: false, fog: false }));
+  lines.frustumCulled = false; scene.add(lines);
+  lines.userData.update = (dt, cam, wind) => {
+    for (let i = 0; i < N; i++) {
+      const j = i * 3, k = i * 6;
+      p[j] += wind * dt; p[j + 1] -= FALL * dt;
+      if (p[j + 1] < 0) { p[j + 1] += H; p[j] = (Math.random() * 2 - 1) * R; }
+      if (p[j] > R) p[j] -= 2 * R; else if (p[j] < -R) p[j] += 2 * R;
+      pos[k] = p[j]; pos[k + 1] = p[j + 1]; pos[k + 2] = p[j + 2];
+      pos[k + 3] = p[j] - wind * LEN; pos[k + 4] = p[j + 1] + FALL * LEN; pos[k + 5] = p[j + 2];
+    }
+    g.attributes.position.needsUpdate = true;
+    lines.position.set(cam.x, cam.y - 5, cam.z);
+  };
+  return lines;
+}
+
 // Himmelsfoto (Rundumbild) statt Farbverlauf auf der Himmelskugel sky. Gespiegelt aufgetragen, weil man die Kugel von
 // innen sieht, und um turn Grad gedreht, damit die Sonne im Foto dort steht, wo das Sonnenlicht herkommt.
 // Dasselbe Foto beleuchtet die Szene und spiegelt sich in den realistischen Materialien.
 function photoSky(renderer, scene, sky, turn) {
-  new THREE.TextureLoader().load('assets/real/sky.jpg', tex => {
+  new THREE.TextureLoader().load('assets/real/' + MOOD.sky, tex => {
     tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = THREE.RepeatWrapping; tex.repeat.x = -1;
     sky.material = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false, toneMapped: false });
     sky.rotation.y = THREE.MathUtils.degToRad(turn);
     const env = tex.clone(); env.repeat.x = 1; env.mapping = THREE.EquirectangularReflectionMapping;
     const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(env).texture; pm.dispose();
     scene.environmentRotation.y = THREE.MathUtils.degToRad(turn - 97);   // das Foto ist für 97 Grad ausgerichtet
-    scene.environmentIntensity = 0.55;
+    scene.environmentIntensity = MOOD.env;
   });
 }
 
@@ -637,12 +682,12 @@ function startClassic() {
   }
   renderer.setPixelRatio(LOW ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  renderer.toneMappingExposure = MOOD.exposure || 1.0;
   renderer.shadowMap.enabled = !LOW;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  const HORIZON = new THREE.Color('#d3dee8'), ZENITH = new THREE.Color('#6aa3d6');   // heller Tagesdunst
+  const HORIZON = new THREE.Color(MOOD.haze), ZENITH = new THREE.Color('#6aa3d6');   // heller Tagesdunst
   scene.background = HORIZON.clone();
   scene.fog = new THREE.Fog(HORIZON.clone(), 400, 6500);
 
@@ -653,9 +698,10 @@ function startClassic() {
   const camB = new THREE.PerspectiveCamera(50, 1, 0.1, 9000);   // Kugelkamera
 
   // Tagessonne von hinten links, so hoch wie im Himmelsfoto; ihr Schatten liegt jeweils beim Ziel (setupLevel)
-  const SUN_DIR = new THREE.Vector3(-0.642, 0.676, 0.361).normalize(), SKY_TURN = 245.4;
-  scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x8f7b52, 1.5));
-  const sun = new THREE.DirectionalLight(0xfff1dd, 3.0);
+  const { dir: SUN_DIR, turn: SKY_TURN } = moodSun(-119.4);
+  scene.add(new THREE.HemisphereLight(MOOD.skyC, MOOD.groundC, MOOD.hemiI));
+  const sun = new THREE.DirectionalLight(MOOD.sun, MOOD.sunI);
+  const rain = MOOD.rain ? makeRain(scene) : null;
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
   { const sc = sun.shadow.camera; sc.left = -20; sc.right = 20; sc.top = 20; sc.bottom = -20; sc.near = 1; sc.far = 500; }
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.08;
@@ -850,6 +896,13 @@ function startClassic() {
       const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 360;
       windGain = ac.createGain(); windGain.gain.value = 0.015;
       src.connect(lp); lp.connect(windGain); windGain.connect(master); src.start();
+      if (MOOD.rain) {                                 // Regenrauschen: helles, gleichmässiges Rauschen
+        const rs = ac.createBufferSource(); rs.buffer = noiseBuf; rs.loop = true;
+        const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1400;
+        const rl = ac.createBiquadFilter(); rl.type = 'lowpass'; rl.frequency.value = 7000;
+        const rg = ac.createGain(); rg.gain.value = 0.045;
+        rs.connect(hp); hp.connect(rl); rl.connect(rg); rg.connect(master); rs.start(0, 0.7);
+      }
     } catch (e) { ac = null; }
   }
   const wetSend = (g, wet) => { if (wet && echo) { const w = ac.createGain(); w.gain.value = wet; g.connect(w); w.connect(echo); } };   // Anteil in den Nachhall
@@ -929,6 +982,7 @@ function startClassic() {
     rail.position.set(0, 0.03, z); rail.visible = L.amp > 0;
     berm.position.set(0, BERM_H / 2, z - BERM_GAP - 2.5);
     sun.target.position.set(0, 0, z); sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 220);
+    moodFog(scene.fog, 400, 6500, L.dist);
     bermTop.position.set(0, BERM_H + 0.3, z - BERM_GAP - 2.5);
     sockFar.position.set(7, 0, z + 0.5);
     $('hDist').textContent = L.dist + ' m';
@@ -1184,7 +1238,7 @@ function startClassic() {
 
   // ---------------------------------------------------------------- Schleife
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
-  const scopePass = makeScopePass(renderer), MIRAGE = 0.00005;   // Luftflimmern: Winkel in Radiant je 1000 m Distanz
+  const scopePass = makeScopePass(renderer), MIRAGE = 0.00005 * MOOD.mirage;   // Luftflimmern: Winkel in Radiant je 1000 m Distanz
   function resize() {
     const W = window.innerWidth, H = window.innerHeight;
     renderer.setSize(W, H, false);
@@ -1225,7 +1279,7 @@ function startClassic() {
     const w = windAt(S.gameTime), aw = Math.abs(w);
     for (const g of [sockNear, sockFar]) g.userData.update(w, t);
     if (windGain && ac) windGain.gain.setTargetAtTime(0.012 + 0.011 * aw, ac.currentTime, 0.6);
-    if (ac && ac.currentTime > nextBird) { if (nextBird) sfx.bird(); nextBird = ac.currentTime + 3 + Math.random() * 9; }   // ab und zu ein Vogel
+    if (ac && !MOOD.rain && ac.currentTime > nextBird) { if (nextBird) sfx.bird(); nextBird = ac.currentTime + 3 + Math.random() * 9; }   // ab und zu ein Vogel
 
     // Kugel
     const sh = S.shot;
@@ -1286,6 +1340,7 @@ function startClassic() {
     const active = inCam ? camB : cam;
     sky.position.copy(active.position);
     if (tracer.visible) tracer.scale.setScalar(Math.max(0.02, active.position.distanceTo(tracer.position) * (inCam ? 0.012 : 0.0007)));
+    if (rain) { rain.visible = !scopeOn; if (!scopeOn) rain.userData.update(dt, active.position, windAt(S.gameTime)); }   // durchs Zielfernrohr sieht man die nahen Tropfen nicht
     if (scopeOn) { const W = window.innerWidth, H = window.innerHeight; scopePass(scene, cam, 0, 0, W, H, Math.min(W, H) * 0.47, MIRAGE * Math.min(L.dist, 1500) / 1000, now / 1000); }
     else { renderer.setViewport(0, 0, window.innerWidth, window.innerHeight); renderer.render(scene, active); }
     requestAnimationFrame(frame);
@@ -1363,12 +1418,12 @@ function startValley() {
   renderer.setPixelRatio(LOW ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.autoClear = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  renderer.toneMappingExposure = MOOD.exposure || 1.0;
   renderer.shadowMap.enabled = !LOW;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  const HAZE = new THREE.Color('#d3dee8');                                // heller Tagesdunst
+  const HAZE = new THREE.Color(MOOD.haze);                                // heller Tagesdunst
   scene.fog = new THREE.Fog(HAZE, 600, 13000);
 
   const cam = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 30000);      // Blick ohne Zielfernrohr
@@ -1379,16 +1434,15 @@ function startValley() {
   scene.add(cam);
 
   // Tagessonne vorne rechts, dazu Himmelslicht und eine weiche Aufhellung von hinten
-  const SUN_AZ = rad(29), SUN_EL = rad(42.5);                           // so hoch wie die Sonne im Himmelsfoto
-  const SKY_TURN = 97;                                                   // Grad, um die das Himmelsfoto gedreht wird
-  const SUN_DIR = new THREE.Vector3(Math.sin(SUN_AZ) * Math.cos(SUN_EL), Math.sin(SUN_EL), -Math.cos(SUN_AZ) * Math.cos(SUN_EL)).normalize();
-  scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x8f7b52, 1.5));
-  const sun = new THREE.DirectionalLight(0xfff1dd, 3.0);
+  const { dir: SUN_DIR, turn: SKY_TURN } = moodSun(29);                 // am klaren Tag vorne rechts, so hoch wie im Himmelsfoto
+  scene.add(new THREE.HemisphereLight(MOOD.skyC, MOOD.groundC, MOOD.hemiI));
+  const sun = new THREE.DirectionalLight(MOOD.sun, MOOD.sunI);
+  const rain = MOOD.rain ? makeRain(scene) : null;
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
   { const sc = sun.shadow.camera; sc.left = -20; sc.right = 20; sc.top = 20; sc.bottom = -20; sc.near = 1; sc.far = 500; }
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.08;
   scene.add(sun, sun.target);
-  const fill = new THREE.DirectionalLight(0xffe9cf, 1.1); fill.position.set(-0.4, 0.55, 0.75); scene.add(fill);
+  const fill = new THREE.DirectionalLight(0xffe9cf, MOOD.fillI); fill.position.set(-0.4, 0.55, 0.75); scene.add(fill);
 
   const lam = (color, extra) => new THREE.MeshLambertMaterial(Object.assign({ color, flatShading: true }, extra || {}));
   const dummy = new THREE.Object3D(), tc = new THREE.Color();
@@ -1643,6 +1697,13 @@ function startValley() {
       const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 360;
       windGain = ac.createGain(); windGain.gain.value = 0.015;
       src.connect(lp); lp.connect(windGain); windGain.connect(master); src.start();
+      if (MOOD.rain) {                                 // Regenrauschen: helles, gleichmässiges Rauschen
+        const rs = ac.createBufferSource(); rs.buffer = noiseBuf; rs.loop = true;
+        const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1400;
+        const rl = ac.createBiquadFilter(); rl.type = 'lowpass'; rl.frequency.value = 7000;
+        const rg = ac.createGain(); rg.gain.value = 0.045;
+        rs.connect(hp); hp.connect(rl); rl.connect(rg); rg.connect(master); rs.start(0, 0.7);
+      }
     } catch (e) { ac = null; }
   }
   const wetSend = (g, wet) => { if (wet && echo) { const w = ac.createGain(); w.gain.value = wet; g.connect(w); w.connect(echo); } };   // Anteil in den Nachhall
@@ -1730,6 +1791,7 @@ function startValley() {
     rail.position.set(L.x0, L.y0 + 0.04, z); rail.visible = L.amp > 0;
     sockFar.position.set(L.x0 - 6, heightAt(L.x0 - 6, z + 2), z + 2);
     sun.target.position.set(L.x0, L.y0, z); sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 220);
+    moodFog(scene.fog, 600, 13000, L.dist);
     $('hDist').textContent = L.dist + ' m';
     $('hLvl').textContent = n;
     toast(n === 1 ? 'Ziel auf 100 m · einfach draufhalten' : p.note);
@@ -2002,7 +2064,7 @@ function startValley() {
 
   // ---------------------------------------------------------------- Schleife
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
-  const scopePass = makeScopePass(renderer), MIRAGE = 0.00005;   // Luftflimmern: Winkel in Radiant je 1000 m Distanz
+  const scopePass = makeScopePass(renderer), MIRAGE = 0.00005 * MOOD.mirage;   // Luftflimmern: Winkel in Radiant je 1000 m Distanz
   function resize() {
     const W = window.innerWidth, H = window.innerHeight;
     renderer.setSize(W, H, false);
@@ -2067,7 +2129,7 @@ function startValley() {
     water.userData.update(t);
     for (const g of [sockNear, sockFar]) g.userData.update(w, t);
     if (windGain && ac) windGain.gain.setTargetAtTime(0.012 + 0.011 * aw, ac.currentTime, 0.6);
-    if (ac && ac.currentTime > nextBird) { if (nextBird) sfx.bird(); nextBird = ac.currentTime + 3 + Math.random() * 9; }   // ab und zu ein Vogel
+    if (ac && !MOOD.rain && ac.currentTime > nextBird) { if (nextBird) sfx.bird(); nextBird = ac.currentTime + 3 + Math.random() * 9; }   // ab und zu ein Vogel
 
     // Kugel
     const sh = S.shot;
@@ -2137,8 +2199,10 @@ function startValley() {
     const active = inCam ? camB : cam;
     sky.position.copy(active.position);
     if (tracer.visible) tracer.scale.setScalar(Math.max(0.02, cam.position.distanceTo(tracer.position) * (inCam ? 0 : 0.0006) + (inCam ? 0.04 : 0)));
+    if (rain) { rain.visible = true; rain.userData.update(dt, active.position, windAt(S.gameTime)); }
     renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); renderer.clear();
     renderer.render(scene, active);
+    if (rain) rain.visible = false;                      // durchs Zielfernrohr sieht man die nahen Tropfen nicht
     if (scopeOn) {
       // vergrössertes Bild nur im Quadrat um das Zielfernrohr; die Ecken deckt der Tubus ab
       const x = W / 2 - scopeR, y = H / 2 - scopeR, s = scopeR * 2;
@@ -2165,7 +2229,16 @@ function startValley() {
     '<div class="choice" data-v="1"><h3>Version 1</h3><div class="name">Schiessstand</div><p>Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor. Lädt rund 12 MB.</p><p class="rec">' + record('zenSniperBest') + '</p></div>' +
     '<div class="choice" data-v="2"><h3>Version 2</h3><div class="name">Bergtal</div><p>Tal mit Bergen und See in realistischer Grafik. Kugelfall wie bei einem echten Gewehr, Ziele bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. Lädt rund 19 MB.</p><p class="rec">' + record('zenSniperBest2') + '</p></div>' +
     '</div><p class="hint">Auch mit den Tasten 1 und 2. Wechseln kannst du später über «Version wechseln».</p>' +
+    '<p class="hint">Wetter: <span id="mood"></span> (Taste W). Ändert Licht, Sicht und Luftflimmern, nicht die Flugbahn.</p>' +
     '<p class="hint">Grafik: <span id="quality"></span> (Taste G). «Niedrig» für schwächere Rechner: keine Schatten, weniger Gras.</p>';
+  // Wetter: gilt für das nächste Spiel; «zufällig» wählt beim Start eine der Stimmungen
+  const moodKeys = [...Object.keys(MOODS), 'zufall'];
+  let moodKey = 'klar'; try { const k = localStorage.getItem('zenSniperWeather'); if (moodKeys.includes(k)) moodKey = k; } catch (e) {}
+  const showMood = () => { el('mood').textContent = moodKey === 'zufall' ? 'zufällig' : MOODS[moodKey].label; };
+  const nextMood = () => { moodKey = moodKeys[(moodKeys.indexOf(moodKey) + 1) % moodKeys.length]; try { localStorage.setItem('zenSniperWeather', moodKey); } catch (e) {} showMood(); };
+  showMood();
+  el('mood').addEventListener('click', e => { e.stopPropagation(); nextMood(); });
+  el('ad').addEventListener('click', e => e.stopPropagation());   // der Link soll das Spiel nicht starten oder fortsetzen
   // Grafikstufe: gilt ab dem nächsten Start, deshalb lädt die Seite beim Umschalten neu
   el('quality').textContent = LOW ? 'niedrig' : 'hoch';
   const toggleQuality = () => { try { localStorage.setItem('zenSniperQuality', LOW ? 'high' : 'low'); } catch (e) {} location.reload(); };
@@ -2173,6 +2246,7 @@ function startValley() {
   el('overlay').style.cursor = 'default';
   function start(v) {
     if (started) return; started = true;
+    { const keys = Object.keys(MOODS); MOOD = MOODS[moodKey === 'zufall' ? keys[Math.floor(Math.random() * keys.length)] : moodKey]; }
     el('overlay').style.cursor = 'pointer';
     el('panel').innerHTML = '<h1>Zen Sniper</h1><p class="sub">Lädt …</p>';
     el('switch').style.display = 'block';
@@ -2183,7 +2257,7 @@ function startValley() {
     e.stopPropagation();                               // der Klick soll nicht gleich das Spiel starten
     const c = e.target.closest('.choice'); if (c) start(+c.dataset.v);
   });
-  document.addEventListener('keydown', e => { if (started) return; if (e.key === '1' || e.key === '2') start(+e.key); else if (e.key === 'g' || e.key === 'G') toggleQuality(); });
+  document.addEventListener('keydown', e => { if (started) return; if (e.key === '1' || e.key === '2') start(+e.key); else if (e.key === 'g' || e.key === 'G') toggleQuality(); else if (e.key === 'w' || e.key === 'W') nextMood(); });
   el('switch').addEventListener('click', e => { e.stopPropagation(); location.reload(); });
 }
 </script>
