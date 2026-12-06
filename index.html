@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <title>Zen Sniper</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b1d1a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
 <meta name="description" content="Zen Sniper – ruhiges Weitschuss-Spiel mit Wind und Kugelfall für die Pause.">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1d1a; overscroll-behavior: none; }
@@ -39,7 +43,7 @@
   #dot { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -4px 0 0 -4px; border-radius: 50%; border: 1px solid rgba(0,0,0,.6); background: rgba(255,255,255,.85); display: none; }
   #mark { position: absolute; left: 0; top: 0; width: 20px; height: 20px; margin: -10px 0 0 -10px; display: none; color: #ffb347; font-size: 15px; line-height: 20px; text-align: center; }
   #overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(22,20,16,.5); cursor: pointer; }
-  #panel { max-width: 700px; max-height: calc(100vh - 40px); overflow: auto; box-sizing: border-box; margin: 20px; padding: 32px 40px 28px; background: rgba(27,27,23,.9); border: 1px solid rgba(244,239,228,.16); border-radius: 14px; }
+  #panel { max-width: 780px; max-height: calc(100vh - 40px); overflow: auto; box-sizing: border-box; margin: 20px; padding: 32px 40px 28px; background: rgba(27,27,23,.9); border: 1px solid rgba(244,239,228,.16); border-radius: 14px; }
   #panel h1 { margin: 0; font-weight: 200; font-size: 44px; letter-spacing: .14em; text-transform: uppercase; }
   #panel .sub { margin: 6px 0 18px; opacity: .75; letter-spacing: .08em; }
   #panel h2 { font-size: 11px; letter-spacing: .18em; text-transform: uppercase; opacity: .65; margin: 16px 0 6px; font-weight: 500; }
@@ -58,7 +62,7 @@
   .choice .name { font-size: 24px; font-weight: 300; margin-bottom: 8px; }
   .choice p { margin: 0 0 8px; font-size: 14px; line-height: 1.5; opacity: .88; }
   .choice .rec { font-size: 12px; opacity: .65; margin: 0; }
-  #panel .hint { margin: 16px 0 0; font-size: 12px; opacity: .6; letter-spacing: .04em; }
+  #panel .hint { margin: 12px 0 0; font-size: 12px; opacity: .6; letter-spacing: .04em; }
   #switch { display: none; position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); padding: 7px 16px; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; border: 1px solid rgba(244,239,228,.3); border-radius: 16px; background: rgba(27,27,23,.85); opacity: .8; }
   #note { display: none; position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 30; padding: 6px 14px; font-size: 12px; letter-spacing: .06em; color: #e9e4d6; background: rgba(20, 20, 18, .72); border: 1px solid rgba(240, 217, 160, .35); border-radius: 4px; pointer-events: none; }
   /* Handy und Tablet: Tasten auf dem Bildschirm, kleinere Anzeige, Hinweis im Hochformat */
@@ -103,7 +107,10 @@
   #spot { display: none; position: fixed; inset: 0; pointer-events: none; }
   #spotLabel { position: absolute; left: 50%; bottom: 5%; transform: translateX(-50%); font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: #e9e4d6; opacity: .8; text-shadow: 0 1px 3px #000; }
   #tSpot { right: calc(max(18px, env(safe-area-inset-right)) + 104px); bottom: 88px; width: 50px; height: 50px; }
-  #quality, #mood, #mode, #player { cursor: pointer; text-decoration: underline; }
+  #panel .set { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-top: 12px; font-size: 12px; opacity: .8; letter-spacing: .04em; }
+  #panel .set label { display: flex; align-items: center; gap: 8px; } #panel .set input { width: 130px; accent-color: #f0d9a0; }
+  .rifle, .bind { cursor: pointer; text-decoration: underline; }
+  #quality, #mood, #mode, #player, #lang { cursor: pointer; text-decoration: underline; }
   #ad { position: absolute; bottom: 24px; right: 26px; font-size: 12px; letter-spacing: .06em; color: #e9e4d6; opacity: .7; text-decoration: none; cursor: pointer; }
   body:not(.playing) #hud .br { visibility: hidden; }   /* sonst liegt der Link auf der Anzeige unten rechts */
   #ad b { font-weight: 500; color: #f0d9a0; }
@@ -172,7 +179,8 @@
     setTimeout(function () {
       if (!window.__zenLoaded && !window.__zenError) {
         document.getElementById('panel').innerHTML =
-          '<h1>Zen Sniper</h1><p class="sub">three.js konnte nicht geladen werden. Bitte Internetverbindung prüfen und die Seite neu laden.</p>';
+          '<h1>Zen Sniper</h1><p class="sub">' + (/^de/i.test(navigator.language || 'de') ? 'three.js konnte nicht geladen werden. Bitte Internetverbindung prüfen und die Seite neu laden.'
+            : 'three.js could not be loaded. Please check your internet connection and reload the page.') + '</p>';
       }
     }, 800);
   });
@@ -199,6 +207,232 @@ window.__zenLoaded = true;
 // Handy oder Tablet: Finger statt Maus. ?touch=1 in der Adresse erzwingt die Tasten zum Ausprobieren am Rechner.
 const TOUCH = /[?&]touch=1/.test(location.search) || (window.matchMedia && matchMedia('(pointer: coarse)').matches);
 if (TOUCH) document.body.classList.add('touch');
+// Einstellungen: Empfindlichkeit von Maus und Finger, Lautstärke, belegbare Tasten. Im Browser gespeichert.
+const CFG = { sens: 1, vol: 0.8, keys: { breath: 'Space', spot: 'KeyF', mute: 'KeyM', reset: 'KeyX' } };
+try { const c = JSON.parse(localStorage.getItem('zenSniperSettings') || 'null'); if (c) { if (c.sens > 0) CFG.sens = c.sens; if (c.vol >= 0) CFG.vol = c.vol; Object.assign(CFG.keys, c.keys || {}); } } catch (e) {}
+const saveCfg = () => { try { localStorage.setItem('zenSniperSettings', JSON.stringify(CFG)); } catch (e) {} };
+const keyName = code => code === 'Space' ? 'Leertaste' : /^Key.$/.test(code) ? code[3] : /^Digit.$/.test(code) ? code[5] : ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Enter: 'Enter', Tab: 'Tab' })[code] || code;
+// Gewehre: je Version zwei Kaliber. drop: Strich Kugelfall je 100 m über 100 m, wind: Strich Abdrift je 1 m/s und 100 m,
+// recoil und cal: Stärke von Rückstoss und Knall im Verhältnis zum ersten Gewehr. Das Modell im Bild bleibt dasselbe.
+const RIFLES = {
+  1: [{ name: 'Kleinkaliber .22', drop: 5, wind: 0.5, recoil: 1, cal: 1 }, { name: 'Matchgewehr .223', drop: 2, wind: 0.2, recoil: 1.8, cal: 1.6 }],
+  2: [{ name: '7,62 mm', drop: 1, wind: 0.1, recoil: 1, cal: 1 }, { name: '.338 Magnum', drop: 0.7, wind: 0.06, recoil: 1.4, cal: 1.25 }],
+};
+let RIFLE_IDX = 0;                                      // die Versionswahl setzt das gewählte Gewehr vor dem Start
+const rifleOf = v => RIFLES[v === 1 ? 1 : 2][RIFLE_IDX];
+// Sprache: Deutsch oder Englisch. Gewählt im Menü (gespeichert), sonst nach der Sprache des Browsers; ?lang=en erzwingt sie.
+// Die Texte stehen im Code auf Deutsch. tx() übersetzt sie dort, wo sie auf den Bildschirm gehen, mit der Tabelle EN:
+// ganze Sätze und die Bruchstücke, aus denen zusammengesetzte Meldungen bestehen. Der längste Eintrag an einer Stelle gewinnt,
+// einzelne Wörter greifen nur als ganze Wörter. Wer einen deutschen Text ändert oder ergänzt, trägt ihn auch hier ein.
+const LANG = (() => {
+  const q = /[?&]lang=(de|en)/.exec(location.search); if (q) return q[1];
+  try { const k = localStorage.getItem('zenSniperLang'); if (k === 'de' || k === 'en') return k; } catch (e) {}
+  return /^de/i.test(navigator.language || 'de') ? 'de' : 'en';
+})();
+const EN = [
+  ["Distanz", "Distance"],
+  ["Zeit", "Time"],
+  ["Stufe", "Level"],
+  ["Punkte", "points"],
+  ["Rekord", "Best"],
+  ["Atem", "Breath"],
+  ["Zielfernrohr", "Scope"],
+  ["Verstellung (Strich)", "Turret (mil)"],
+  ["Höhe", "Elev"],
+  ["Seite", "Windage"],
+  ["still", "calm"],
+  ["aus", "off"],
+  ["Spektiv", "Spotting scope"],
+  ["Rechtsklick: Zielfernrohr · Mausrad: Zoom", "Right click: scope · wheel: zoom"],
+  ["Shift/Leertaste: Atem anhalten", "Shift/Space: hold breath"],
+  ["Shift/Leertaste: Atem", "Shift/Space: breath"],
+  ["Pfeiltasten: Höhe und Seite verstellen · X: zurücksetzen", "Arrow keys: adjust elevation and windage · X: reset"],
+  ["Feuer", "Fire"],
+  ["ZF", "SC"],
+  ["Bitte das Gerät quer halten.", "Please hold your device sideways."],
+  ["Zen Sniper spielt sich im Querformat.", "Zen Sniper is played in landscape."],
+  ["Version wechseln", "Change version"],
+  ["Auch vom Autor: ", "Also by the author: "],
+  [", der Währungsrechner ↗", ", the currency converter ↗"],
+  ["Währungsrechner · offline", "Currency converter · offline"],
+  ["Lädt …", "Loading …"],
+  ["Grafik lädt … ", "Loading graphics … "],
+  [" von ", " of "],
+  ["Ruckelt es? Über «Version wechseln» ins Menü und dort mit der Taste G die Grafik auf «niedrig» stellen.", "Stuttering? Open the menu via «Change version» and press G to set the graphics to «low»."],
+  ["Steuerung", "Controls"],
+  ["Auf dem Bild wischen: zielen · <b>Feuer</b>: schiessen", "Swipe on the picture: aim · <b>Fire</b>: shoot"],
+  ["<b>ZF</b>: Zielfernrohr ein und aus · <b>Zoom</b>: Vergrösserung wechseln", "<b>SC</b>: scope on and off · <b>Zoom</b>: change magnification"],
+  ["<b>Atem</b> gedrückt halten: ruhiger zielen · <b>II</b>: Pause", "Hold <b>Breath</b>: steadier aim · <b>II</b>: pause"],
+  ["<b>SP</b>: Spektiv zum Beobachten von Ziel, Einschlägen und Windsack", "<b>SP</b>: spotting scope for watching target, impacts and windsock"],
+  ["Pfeiltasten links: Höhe und Seite am Zielfernrohr verstellen, <b>0</b> setzt zurück", "Arrow buttons on the left: adjust elevation and windage on the scope, <b>0</b> resets"],
+  ["Maus: zielen · Linksklick: schiessen", "Mouse: aim · left click: shoot"],
+  ["<kbd>Shift</kbd> oder <kbd>", "<kbd>Shift</kbd> or <kbd>"],
+  ["</kbd> halten: Atem anhalten", "</kbd> held: hold your breath"],
+  ["Ton", "Sound"],
+  ["Ton aus", "Sound off"],
+  ["Ton an", "Sound on"],
+  ["Verstellung zurücksetzen", "Reset turret"],
+  ["Leertaste", "Space"],
+  ["Tippen", "Tap"],
+  ["Klicken", "Click"],
+  [" zum Start", " to start"],
+  [" zum Fortsetzen", " to continue"],
+  [" für die erste Serie", " for your first series"],
+  [" für eine neue Serie", " for a new series"],
+  ["Serie", "Series"],
+  ["Zeitdruck", "Time attack"],
+  ["Ein Schuss", "One shot"],
+  ["Einführung", "Introduction"],
+  ["5 Schuss. Treffer kosten nichts, ein Volltreffer bringt eine Patrone zurück.", "5 rounds. Hits cost nothing, a bullseye returns one round."],
+  ["Nach jedem Treffer wird es etwas schwieriger. Leeres Magazin beendet die Serie.", "It gets a little harder after every hit. An empty magazine ends the series."],
+  ["120 Sekunden, Munition unbegrenzt.", "120 seconds, unlimited ammunition."],
+  ["Ein Treffer bringt 10 Sekunden, ein Volltreffer 15. Die Uhr steht, während das nächste Ziel aufgebaut wird.", "A hit adds 10 seconds, a bullseye 15. The clock stops while the next target is set up."],
+  ["Eine Patrone je Ziel.", "One round per target."],
+  ["Der erste Fehlschuss beendet die Serie.", "The first miss ends the series."],
+  ["Vier Lektionen: Zielen, Kugelfall, Wind und beides zusammen.", "Four lessons: aiming, bullet drop, wind and both together."],
+  ["Munition unbegrenzt, keine Wertung. Danach geht es mit der Serie weiter.", "Unlimited ammunition, no score. The series follows afterwards."],
+  ["Taste ZF", "SC button"],
+  ["Taste Atem halten", "hold the Breath button"],
+  ["Taste Feuer", "Fire button"],
+  ["Rechtsklick", "right click"],
+  ["Linksklick", "left click"],
+  ["Pfeiltaste", "arrow key"],
+  ["links", "left"],
+  ["rechts", "right"],
+  ["hoch", "high"],
+  ["tief", "low"],
+  [" und ", " and "],
+  ["mittig", "centred"],
+  ["Strich", "mil"],
+  ["Ziel auf 100 m, kein Wind. Zielfernrohr öffnen (", "Target at 100 m, no wind. Open the scope ("],
+  ["), Atem anhalten (", "), hold your breath ("],
+  ["), auf die Mitte zielen und schiessen (", "), aim at the centre and shoot ("],
+  ["Kugelfall. Auf ", "Bullet drop. At "],
+  [" m fällt die Kugel ", " m the bullet drops "],
+  [" Strich je 100 m über 100 m", " mil per 100 m beyond 100 m"],
+  ["Halte ", "Hold "],
+  [" Strich höher: Die Strichmarke ", " mil higher: the mark "],
+  [" unterhalb der Mitte gehört aufs Ziel.", " below the centre belongs on the target."],
+  ["Stelle die Höhe mit ", "Set the elevation with "],
+  [" auf +", " to +"],
+  [" und ziele mittig.", " and aim dead centre."],
+  ["Der Wind weht mit ", "The wind blows at "],
+  [" m/s von ", " m/s from the "],
+  [", das zeigen Anzeige und Windsack. Auf ", ", as the display and the windsock show. At "],
+  [" m sind das ", " m that makes "],
+  [" Strich nach ", " mil to the "],
+  [", gegen den Wind.", ", into the wind."],
+  ["Stelle die Seite mit ", "Set the windage with "],
+  [" auf ", " to "],
+  [" und die Höhe auf +", " and the elevation to +"],
+  ["Beides zusammen. ", "Both together. "],
+  [" Strich hoch und ", " mil high and "],
+  ["Lektion ", "Lesson "],
+  ["Verfehlt? Die Meldung nennt die Abweichung in Strich.", "Missed? The message gives the miss in mil."],
+  ["Bestenliste", "Leaderboard"],
+  ["Treffer", "hits"],
+  ["Noch kein Rekord", "No best score yet"],
+  ["Neuer Rekord.", "New best."],
+  ["Ausatmen. Nochmal.", "Breathe out. Again."],
+  ["Schussbild", "Shot chart"],
+  ["Im Mittel: ", "On average: "],
+  ["Mittlere Abweichung: ", "Mean deviation: "],
+  ["Voll: Treffer, hell: Volltreffer, Ring: daneben, gestrichelt: weit daneben (zählt nicht zum Mittel)", "Filled: hit, bright: bullseye, ring: miss, dashed: far off (not counted in the average)"],
+  ["Die Scheibe zeigt jedes Ziel gleich gross.", "The chart shows every target at the same size."],
+  ["klar", "clear"],
+  ["Abend", "Evening"],
+  ["Regen", "Rain"],
+  ["Nebel", "Fog"],
+  ["Schneefall", "Snowfall"],
+  ["zufällig", "random"],
+  ["Wetter", "Weather"],
+  ["Modus", "Mode"],
+  ["Am Abend legt sich der Wind: rund ein Drittel schwächer.", "The wind drops in the evening: about a third weaker."],
+  ["Der Wind ist rund ein Drittel stärker und immer böig. Die kalte, nasse Luft bremst: Die Kugel fällt etwa 3 % stärker, auf weite Distanz etwas höher halten.", "The wind is about a third stronger and always gusty. The cold, wet air slows the bullet: it drops about 3 % more, hold a little higher at long range."],
+  ["Fast windstill. Die kalte Luft bremst leicht: Die Kugel fällt etwa 2 % stärker.", "Almost calm. The cold air slows the bullet slightly: it drops about 2 % more."],
+  ["Winterkälte: Die Kugel fällt rund ", "Winter cold: the bullet drops about "],
+  [" % stärker, als die Faustregel sagt. Der Wind ist ", " % more than the rule of thumb says. The wind is "],
+  ["deutlich stärker", "much stronger"],
+  ["etwas stärker", "somewhat stronger"],
+  ["wie gewohnt", "as usual"],
+  ["schwach", "weak"],
+  [" und immer böig", " and always gusty"],
+  ["Ziel auf 100 m · einfach draufhalten", "Target at 100 m · just aim at it"],
+  ["Weiter weg: ", "Farther away: "],
+  ["Neu: Wind", "New: wind"],
+  ["Mehr Wind", "More wind"],
+  [" · bis ", " · up to "],
+  [" mit Böen", " with gusts"],
+  ["Neu: bewegtes Ziel", "New: moving target"],
+  ["Ziel fährt weiter aus", "Target travels farther"],
+  ["Kleineres Ziel", "Smaller target"],
+  ["Drei Klappziele · von links nach rechts", "Three falling plates · from left to right"],
+  ["Nächste Platte", "Next plate"],
+  ["<b>Volltreffer</b>", "<b>Bullseye</b>"],
+  ["<b>Treffer</b>", "<b>Hit</b>"],
+  ["Patrone", "round"],
+  ["Verfehlt", "Missed"],
+  ["Zu kurz", "Short"],
+  ["Zu kurz · Einschlag bei ", "Short · impact at "],
+  ["Faustregeln", "Rules of thumb"],
+  [", auf 100 m eingeschossen", ", zeroed at 100 m"],
+  ["Kugelfall", "Bullet drop"],
+  ["Gewehr", "Rifle"],
+  [" Strich</b> höher halten je 100 m über 100 m", " mil</b> higher for every 100 m beyond 100 m"],
+  [" Strich</b> gegen den Wind je 1 m/s und 100 m", " mil</b> into the wind per 1 m/s and 100 m"],
+  [" Strich</b> höher je 100 m über 100 m. Bis 200 m einfach draufhalten.", " mil</b> higher for every 100 m beyond 100 m. Up to 200 m just aim at it."],
+  [" Strich</b> gegen den Wind je 10 m/s und 100 m. Beispiel: 5 m/s auf 600 m = ", " mil</b> into the wind per 10 m/s and 100 m. Example: 5 m/s at 600 m = "],
+  ["Statt vorzuhalten: mit den <kbd>Pfeiltasten</kbd> Höhe und Seite am Zielfernrohr verstellen und mittig zielen.", "Instead of holding off: adjust elevation and windage on the scope with the <kbd>arrow keys</kbd> and aim dead centre."],
+  ["Das bemalte Ziel mit dem orangen Wimpel ist das aktuelle.", "The painted target with the orange pennant is the current one."],
+  ["Ruhig atmen. Wind lesen. Ein Schuss.", "Breathe calmly. Read the wind. One shot."],
+  ["Einführung geschafft", "Introduction complete"],
+  ["Du kennst jetzt Kugelfall und Wind.", "You now know bullet drop and wind."],
+  ["Wie es weitergeht", "What comes next"],
+  ["Zeit abgelaufen", "Time's up"],
+  ["Serie beendet", "Series over"],
+  ["Weitestes Ziel", "Farthest target"],
+  ["WebGL ist in diesem Browser nicht verfügbar.", "WebGL is not available in this browser."],
+  ["Hardwarebeschleunigung in den Browser-Einstellungen einschalten und den Browser neu starten.", "Turn on hardware acceleration in the browser settings and restart the browser."],
+  ["In Chrome zeigt <b>chrome://gpu</b>, ob WebGL aktiv ist.", "In Chrome, <b>chrome://gpu</b> shows whether WebGL is active."],
+  ["Oder das Spiel in einem anderen Browser öffnen, zum Beispiel Firefox.", "Or open the game in another browser, for example Firefox."],
+  ["Welche Version möchtest du spielen?", "Which version would you like to play?"],
+  ["Schiessstand", "Range"],
+  ["Bergtal", "Valley"],
+  ["Wintertal", "Snow valley"],
+  ["Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor. Lädt rund 5 MB.", "Flat range with a backstop. Strong bullet drop and wind even at short range; you hold off using the marks in the scope. Loads about 5 MB."],
+  ["Tal mit Bergen und See in realistischer Grafik. Kugelfall wie bei einem echten Gewehr, Ziele bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. Lädt rund 6 MB.", "Valley with mountains and a lake in realistic graphics. Bullet drop like a real rifle, targets out to 1500 m, elevation and windage adjustable on the scope. Loads about 6 MB."],
+  ["Verschneites Nachbartal mit zugefrorenem See. Gewehr und Regeln wie im Bergtal, aber die Kälte lässt die Kugel stärker fallen und der Wind ist stärker. Lädt rund 5 MB.", "Snowy neighbouring valley with a frozen lake. Rifle and rules as in version 2, but the cold makes the bullet drop more and the wind is stronger. Loads about 5 MB."],
+  ["Auch mit den Tasten 1, 2 und 3, Gewehr mit R. ", "Or press 1, 2 or 3; R changes the rifle. "],
+  ["Wechseln kannst du später über «Version wechseln».", "You can switch later via «Change version»."],
+  ["Taste", "key"],
+  ["Name für die Bestenliste", "Name for the leaderboard"],
+  ["Name für die Bestenliste (leer = kein Name):", "Name for the leaderboard (empty = no name):"],
+  ["keiner", "none"],
+  ["Ändert Licht und Sicht, bei Abend, Regen und Nebel auch Wind und Kugelfall.", "Changes light and visibility; evening, rain and fog also change wind and bullet drop."],
+  ["Grafik", "Graphics"],
+  ["niedrig", "low"],
+  ["«Niedrig» für schwächere Rechner.", "«Low» for slower computers."],
+  ["Empfindlichkeit", "Sensitivity"],
+  ["Lautstärke", "Volume"],
+  ["Tasten (anklicken, dann neue Taste drücken)", "Keys (click, then press the new key)"],
+  ["Taste drücken …", "Press a key …"],
+  ["Sprache", "Language"],
+  ["Kleinkaliber .22", "Smallbore .22"],
+  ["Matchgewehr .223", "Match rifle .223"],
+  ["7,62 mm", "7.62 mm"],
+];
+const tx = (() => {
+  if (LANG !== 'en') return s => s;
+  const map = new Map(EN), letter = '[A-Za-zÄÖÜäöüß]', isL = c => /[A-Za-zÄÖÜäöüß]/.test(c);
+  const keys = EN.map(e => e[0]).sort((a, b) => b.length - a.length).map(k =>
+    (isL(k[0]) ? '(?<!' + letter + ')' : '') + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (isL(k[k.length - 1]) ? '(?!' + letter + ')' : ''));
+  const re = new RegExp(keys.join('|'), 'g');
+  return s => String(s).replace(re, m => map.get(m));
+})();
+if (LANG === 'en') {
+  document.documentElement.lang = 'en';
+  for (const e of document.querySelectorAll('#hud .lbl, #hHelp, #hTurret, #hWind, #touch > button, #rotate, #switch, #ad, #panel')) e.innerHTML = tx(e.innerHTML);
+}
 // Ohne gespeicherte Wahl starten Handys mit niedriger Grafikstufe
 const LOW = (() => { try { const q = localStorage.getItem('zenSniperQuality'); return q ? q === 'low' : TOUCH; } catch (e) { return TOUCH; } })();
 // Steuerung mit dem Finger: Wischen auf dem Bild zielt, die Tasten in #touch ersetzen Maustasten, Mausrad und Tastatur.
@@ -214,7 +448,7 @@ function setupTouch(g) {
   window.addEventListener('pointerdown', mark, true); window.addEventListener('pointermove', mark, true);
   const key = (type, code) => document.dispatchEvent(new KeyboardEvent(type, { code }));
   canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' || aimId !== null) return; aimId = e.pointerId; ax = e.clientX; ay = e.clientY; e.preventDefault(); });
-  canvas.addEventListener('pointermove', e => { if (e.pointerId !== aimId) return; g.look((e.clientX - ax) * 1.1, (e.clientY - ay) * 1.1); ax = e.clientX; ay = e.clientY; e.preventDefault(); });
+  canvas.addEventListener('pointermove', e => { if (e.pointerId !== aimId) return; g.look((e.clientX - ax) * 1.1 * CFG.sens, (e.clientY - ay) * 1.1 * CFG.sens); ax = e.clientX; ay = e.clientY; e.preventDefault(); });
   const up = e => { if (e.pointerId === aimId) aimId = null; };
   window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   const press = (b, down, release) => {
@@ -228,9 +462,9 @@ function setupTouch(g) {
   press(el('tScope'), () => { if (g.S.state === 'playing') { g.S.scoped = !g.S.scoped; g.S.spot = false; } });
   press(el('tSpot'), () => { if (g.S.state === 'playing') g.spot(); });
   press(el('tZoom'), () => { if (g.S.spot) g.S.spotZoom = g.S.spotZoom >= 40 ? 15 : g.S.spotZoom >= 25 ? 40 : 25; else g.S.zi = (g.S.zi + 1) % g.zooms; });
-  press(el('tBreath'), () => key('keydown', 'Space'), () => key('keyup', 'Space'));
+  press(el('tBreath'), () => key('keydown', CFG.keys.breath), () => key('keyup', CFG.keys.breath));
   press(el('tPause'), () => g.pause());
-  for (const b of el('tDial').children) press(b, () => key('keydown', b.dataset.k));
+  for (const b of el('tDial').children) press(b, () => key('keydown', b.dataset.k === 'KeyX' ? CFG.keys.reset : b.dataset.k));
   box.classList.toggle('dial', !!g.dial);
   setInterval(() => box.classList.toggle('scoped', !!(g.S.scoped || g.S.spot)), 120);
   // Vollbild im Querformat, wo der Browser es erlaubt (auf dem iPhone nicht)
@@ -241,7 +475,7 @@ function setupTouch(g) {
   return { recent: () => performance.now() - last < 900 };
 }
 const note = (text, ms) => {
-  const n = document.getElementById('note'); n.textContent = text; n.style.display = text ? 'block' : 'none';
+  const n = document.getElementById('note'); n.textContent = tx(text); n.style.display = text ? 'block' : 'none';
   clearTimeout(note.timer); if (text && ms) note.timer = setTimeout(() => note(''), ms);
 };
 // Modelle und Texturen laden nach dem Start weiter; bis dahin stehen einfache Formen in der Szene.
@@ -289,7 +523,7 @@ function makeSpotter(scopePass, far) {
       const W = window.innerWidth, H = window.innerHeight, R = Math.round(Math.min(W, H) * 0.47), k = W + 'x' + H + ':' + Math.round(S.spotZoom);
       if (k !== key) {
         key = k; el.style.background = 'radial-gradient(circle ' + R + 'px at 50% 50%, transparent ' + (R - 2) + 'px, #050505 ' + R + 'px)';
-        label.textContent = 'Spektiv ' + Math.round(S.spotZoom) + '×';
+        label.textContent = tx('Spektiv') + ' ' + Math.round(S.spotZoom) + '×';
       }
       cam.position.set(origin.x + 0.45, origin.y + 0.05, origin.z - 0.5);
       const dx = target.x - cam.position.x, dy = target.y - cam.position.y, dz = target.z - cam.position.z;
@@ -456,25 +690,25 @@ const MODES = {
 const INTRO = { 1: [{ dist: 100, wind: 0 }, { dist: 200, wind: 0 }, { dist: 100, wind: 3 }, { dist: 200, wind: 2 }],
                 2: [{ dist: 100, wind: 0 }, { dist: 400, wind: 0 }, { dist: 300, wind: 5 }, { dist: 400, wind: 3 }] };
 // Anleitung zur Lektion n in Version v, mit den Werten des aufgebauten Levels L gerechnet
-function lessonText(v, n, L) {
+function lessonText(v, n, L, R) {                       // R: das Gewehr mit seinen Faustregeln
   const K = TOUCH ? { scope: 'Taste ZF', breath: 'Taste Atem halten', fire: 'Taste Feuer', up: '▲', left: '◀', right: '▶' }
-                  : { scope: 'Rechtsklick', breath: 'Shift oder Leertaste halten', fire: 'Linksklick', up: 'Pfeiltaste ↑', left: 'Pfeiltaste ←', right: 'Pfeiltaste →' };
+                  : { scope: 'Rechtsklick', breath: LANG === 'en' ? 'hold Shift or ' + keyName(CFG.keys.breath) : 'Shift oder ' + keyName(CFG.keys.breath) + ' halten', fire: 'Linksklick', up: 'Pfeiltaste ↑', left: 'Pfeiltaste ←', right: 'Pfeiltaste →' };
   const one = x => (Math.round(x * 10) / 10).toFixed(1);
   const w = L.w0, side = w > 0 ? 'links' : 'rechts';                       // der Wind kommt von dieser Seite, dorthin wird vorgehalten
-  const drop = one(v === 1 ? (L.dist - 100) / 100 * 5 : (L.dist - 100) / 100);
-  const drift = one(v === 1 ? 0.5 * Math.abs(w) * L.dist / 100 : Math.abs(w) * L.dist / 1000);
-  const rule = v === 1 ? '5 Strich je 100 m über 100 m' : '1 Strich je 100 m über 100 m';
+  const drop = one((L.dist - 100) / 100 * R.drop);
+  const drift = one(R.wind * Math.abs(w) * L.dist / 100);
+  const rule = R.drop + ' Strich je 100 m über 100 m';
   const windLine = 'Der Wind weht mit ' + one(Math.abs(w)) + ' m/s von ' + side + ', das zeigen Anzeige und Windsack. Auf ' + L.dist + ' m sind das ' + drift + ' Strich. ';
   const dialSide = 'Stelle die Seite mit ' + (w > 0 ? K.left : K.right) + ' auf ' + (w > 0 ? 'L ' : 'R ') + drift;
   let t;
   if (n === 1) t = 'Ziel auf 100 m, kein Wind. Zielfernrohr öffnen (' + K.scope + '), Atem anhalten (' + K.breath + '), auf die Mitte zielen und schiessen (' + K.fire + ').';
   else if (n === 2) t = 'Kugelfall. Auf ' + L.dist + ' m fällt die Kugel ' + drop + ' Strich (' + rule + '). ' +
-    (v === 1 ? 'Lege die Marke ' + Math.round(drop) + ' unterhalb der Mitte auf das Ziel.' : 'Stelle die Höhe mit ' + K.up + ' auf +' + drop + ' und ziele mittig.');
+    (v === 1 ? 'Halte ' + drop + ' Strich höher: Die Strichmarke ' + drop + ' unterhalb der Mitte gehört aufs Ziel.' : 'Stelle die Höhe mit ' + K.up + ' auf +' + drop + ' und ziele mittig.');
   else if (n === 3) t = 'Wind. ' + windLine + (v === 1 ? 'Halte ' + drift + ' Strich nach ' + side + ', gegen den Wind.' : dialSide + ' und die Höhe auf +' + drop + '.');
   else t = 'Beides zusammen. ' + windLine + (v === 1 ? 'Halte ' + drop + ' Strich hoch und ' + drift + ' Strich nach ' + side + '.' : dialSide + ' und die Höhe auf +' + drop + '.');
   return '<b>Lektion ' + n + ' von 4</b><br>' + t + '<br><i>Verfehlt? Die Meldung nennt die Abweichung in Strich.</i>';
 }
-function showLesson(html) { const e = document.getElementById('lesson'); e.innerHTML = html; e.style.display = html ? 'block' : 'none'; }
+function showLesson(html) { const e = document.getElementById('lesson'); e.innerHTML = tx(html); e.style.display = html ? 'block' : 'none'; }
 // Nach der Einführung geht es im selben Spiel mit der Serie weiter
 function leaveIntro() { MODE_KEY = 'serie'; MODE = MODES.serie; store.set('zenSniperMode', 'serie'); showLesson(''); }
 let MODE = MODES.serie, MODE_KEY = 'serie', PLAYER = '';   // die Versionswahl setzt Modus und Namen vor dem Start
@@ -483,7 +717,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 // Rekord und Bestenliste liegen je Version (base) und Modus im Browser; die Serie behält den bisherigen Schlüssel
-const bestKey = base => base + (MODE_KEY === 'serie' ? '' : '_' + MODE_KEY);
+const bestKey = base => base + (MODE_KEY === 'serie' ? '' : '_' + MODE_KEY) + (RIFLE_IDX ? '_r' + RIFLE_IDX : '');   // auch je Gewehr getrennt
 function loadBoard(base) { const b = store.get(bestKey(base) + '_board'); return Array.isArray(b) ? b : []; }
 // Beim Start einer Version: ein Rekord aus der Zeit vor der Bestenliste wird ihr erster Eintrag
 function seedBoard(base, best) { if (best.score && !Array.isArray(store.get(bestKey(base) + '_board'))) store.set(bestKey(base) + '_board', [{ score: best.score, dist: best.dist }]); }
@@ -909,7 +1143,7 @@ function cambioraPoster(w, h) {
   // Schrift
   x.textAlign = 'left'; x.textBaseline = 'alphabetic';
   x.fillStyle = '#1d1e21'; x.font = '700 124px system-ui, sans-serif'; x.fillText('Cambiora', 318, 150);
-  x.fillStyle = '#4a4c52'; x.font = '500 47px system-ui, sans-serif'; x.fillText('Währungsrechner · offline', 322, 218);
+  x.fillStyle = '#4a4c52'; x.font = '500 47px system-ui, sans-serif'; x.fillText(tx('Währungsrechner · offline'), 322, 218);
   x.fillStyle = TERRA; x.font = '600 44px system-ui, sans-serif'; x.fillText('cambiora.com', 322, 278);
   // Gebrauchsspuren: Stösse der vier Papierbahnen, Regenstreifen von oben, etwas Schmutz am unteren Rand
   x.fillStyle = 'rgba(60, 50, 40, 0.16)'; for (let i = 1; i < 4; i++) x.fillRect(i * 256 - 1, 0, 2, 320);
@@ -934,11 +1168,12 @@ function startClassic() {
   // ---------------------------------------------------------------- Konstanten
   const GAME_NAME = 'Zen Sniper · Version 1';
   document.getElementById('lTurret').style.display = document.getElementById('hTurret').style.display = 'none';
-  document.getElementById('hHelp').textContent = 'Rechtsklick: Zielfernrohr · Mausrad: Zoom · Shift/Leertaste: Atem anhalten';
+  document.getElementById('hHelp').textContent = tx('Rechtsklick: Zielfernrohr · Mausrad: Zoom · Shift/Leertaste: Atem anhalten');
   const G = 9.81;                                   // Schwerkraft
   const ZERO = 100;                                 // Gewehr ist auf 100 m eingeschossen
-  const V0 = Math.sqrt(G * 100 * 1000 / (2 * 5));   // ~313 m/s  -> 5 Strich Fall je 100 m
-  const WIND_K = G / 10;                            // -> 0.5 Strich je 1 m/s und 100 m
+  const RIFLE = rifleOf(1);
+  const V0 = Math.sqrt(G * 50000 / RIFLE.drop);     // Kleinkaliber: ~313 m/s -> 5 Strich Fall je 100 m
+  const WIND_K = RIFLE.wind * G / RIFLE.drop;       // Kleinkaliber: 0.5 Strich je 1 m/s und 100 m
   const ZERO_ANGLE = G * ZERO / (2 * V0 * V0);      // Abgangswinkel für den 100-m-Nullpunkt
   const EYE = 1.6, TARGET_H = 1.6, TARGET_R = 0.6, BULL_R = 0.2;
   const BERM_GAP = 2.5, BERM_H = 10, BERM_W = 70;
@@ -968,7 +1203,7 @@ function startClassic() {
     $('panel').innerHTML = '<h1>Zen Sniper</h1><p class="sub">WebGL ist in diesem Browser nicht verfügbar.</p>' +
       '<ul><li>Hardwarebeschleunigung in den Browser-Einstellungen einschalten und den Browser neu starten.</li>' +
       '<li>In Chrome zeigt <b>chrome://gpu</b>, ob WebGL aktiv ist.</li>' +
-      '<li>Oder das Spiel in einem anderen Browser öffnen, zum Beispiel Firefox.</li></ul>';
+      '<li>Oder das Spiel in einem anderen Browser öffnen, zum Beispiel Firefox.</li></ul>'; $('panel').innerHTML = tx($('panel').innerHTML);
     $('overlay').style.cursor = 'default';
     throw err;
   }
@@ -1160,14 +1395,14 @@ function startClassic() {
   const fx = makeEffects(scene), puff = fx.dust;
 
   // ---------------------------------------------------------------- Ton (Web Audio, alles synthetisiert)
-  const CAL = 0.45, ECHO_S = 1.3;   // Kleinkaliber: heller, kurzer Knall; offenes Gelände hallt nur kurz nach
+  const CAL = 0.45 * RIFLE.cal, ECHO_S = 1.3;   // Kleinkaliber: heller, kurzer Knall; offenes Gelände hallt nur kurz nach
   let ac = null, master = null, echo = null, noiseBuf = null, windGain = null, muted = false, nextBird = 0;
   function initAudio() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     try {
       ac = new AC();
-      master = ac.createGain(); master.gain.value = muted ? 0 : 0.8; master.connect(ac.destination);
+      master = ac.createGain(); master.gain.value = muted ? 0 : CFG.vol; master.connect(ac.destination);
       // Nachhall der Landschaft: abklingendes Rauschen als Impulsantwort, im Tal mit einzelnen Echos von den Bergwänden
       const ir = ac.createBuffer(2, Math.round(ac.sampleRate * ECHO_S), ac.sampleRate);
       for (let c = 0; c < 2; c++) {
@@ -1294,7 +1529,7 @@ function startClassic() {
     $('hDist').textContent = L.dist + ' m';
     $('hLvl').textContent = n;
     placeRack();
-    if (MODE.intro) showLesson(lessonText(BASE === 'zenSniperBest' ? 1 : 2, n, L)); else toast(n === 1 ? 'Ziel auf 100 m · einfach draufhalten' : p.note);
+    if (MODE.intro) showLesson(lessonText(BASE === 'zenSniperBest' ? 1 : 2, n, L, RIFLE)); else toast(n === 1 ? 'Ziel auf 100 m · einfach draufhalten' : p.note);
   }
 
   function newGame() {
@@ -1359,7 +1594,7 @@ function startClassic() {
     const dir = new THREE.Vector3(-Math.sin(aim.yaw) * cy, Math.sin(py), -Math.cos(aim.yaw) * cy);
     const sh = simulate(cam.position, dir, S.gameTime);
     sh.e = 0; sh.k = 0;
-    S.shot = sh; S.boltUntil = S.playTime + 0.85; S.recoil = 0.007;
+    S.shot = sh; S.boltUntil = S.playTime + 0.85; S.recoil = 0.007 * RIFLE.recoil;
     S.shotT = S.playTime; S.ejected = false; S.kick = 1; S.recoilYaw = (Math.random() - 0.5) * 0.004;
     const arr = new Float32Array(sh.pts.length * 3); sh.pts.forEach((p, i) => p.toArray(arr, i * 3));
     trail.geometry.dispose(); trail.geometry = new THREE.BufferGeometry(); trail.geometry.setAttribute('position', new THREE.BufferAttribute(arr, 3));
@@ -1422,8 +1657,8 @@ function startClassic() {
 
   // ---------------------------------------------------------------- HUD & Fadenkreuz
   let msgTimer = 0, toastTimer = 0, overlayAt = 0;
-  function say(html, ms) { const m = $('msg'); m.innerHTML = html; m.classList.add('show'); clearTimeout(msgTimer); msgTimer = setTimeout(() => m.classList.remove('show'), ms || 2000); }
-  function toast(text) { const m = $('toast'); m.textContent = text; m.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => m.classList.remove('show'), 3200); }
+  function say(html, ms) { const m = $('msg'); m.innerHTML = tx(html); m.classList.add('show'); clearTimeout(msgTimer); msgTimer = setTimeout(() => m.classList.remove('show'), ms || 2000); }
+  function toast(text) { const m = $('toast'); m.textContent = tx(text); m.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => m.classList.remove('show'), 3200); }
 
   let hudAmmo = -1;
   function updateHud(force) {
@@ -1435,9 +1670,9 @@ function startClassic() {
       $('hBest').textContent = best.score + (best.dist ? ' · ' + best.dist + ' m' : '');
     }
     const w = windAt(S.gameTime), a = Math.abs(w);
-    $('hWind').innerHTML = a < 0.05 ? 'still' : '<b>' + (w > 0 ? '→' : '←') + '</b> ' + fmt1(a) + ' m/s';
+    $('hWind').innerHTML = a < 0.05 ? tx('still') : '<b>' + (w > 0 ? '→' : '←') + '</b> ' + fmt1(a) + ' m/s';
     const b = $('breath'); b.style.width = (S.breath * 100).toFixed(0) + '%'; b.className = S.exhausted ? 'low' : '';
-    $('hZoom').textContent = S.spot ? 'Spektiv' : S.scoped ? ZOOMS[S.zi] + '×' : 'aus';
+    $('hZoom').textContent = tx(S.spot ? 'Spektiv' : S.scoped ? ZOOMS[S.zi] + '×' : 'aus');
   }
 
   let builtKey = '';
@@ -1473,10 +1708,10 @@ function startClassic() {
 
   function showOverlay(mode) {
     const p = $('panel');
-    const rules = '<h2>Faustregeln · Gewehr auf 100 m eingeschossen</h2><ul><li>Kugelfall: <b>5 Strich</b> höher halten je 100 m über 100 m</li><li>Wind: <b>0.5 Strich</b> gegen den Wind je 1 m/s und 100 m</li></ul>';
+    const rules = '<h2>Faustregeln · ' + RIFLE.name + ', auf 100 m eingeschossen</h2><ul><li>Kugelfall: <b>' + RIFLE.drop + ' Strich</b> höher halten je 100 m über 100 m</li><li>Wind: <b>' + RIFLE.wind + ' Strich</b> gegen den Wind je 1 m/s und 100 m</li></ul>';
     if (mode === 'menu') {
       p.innerHTML = '<h1>' + GAME_NAME + '</h1><p class="sub">Ruhig atmen. Wind lesen. Ein Schuss.</p>' +
-        (TOUCH ? touchHelp(false) : '<h2>Steuerung</h2><ul><li>Maus: zielen · Linksklick: schiessen</li><li>Rechtsklick: Zielfernrohr · Mausrad: Zoom</li><li><kbd>Shift</kbd> oder <kbd>Leertaste</kbd> halten: Atem anhalten</li><li><kbd>F</kbd>: Spektiv · <kbd>M</kbd>: Ton · <kbd>Esc</kbd>: Pause</li></ul>') +
+        (TOUCH ? touchHelp(false) : '<h2>Steuerung</h2><ul><li>Maus: zielen · Linksklick: schiessen</li><li>Rechtsklick: Zielfernrohr · Mausrad: Zoom</li><li><kbd>Shift</kbd> oder <kbd>' + keyName(CFG.keys.breath) + '</kbd> halten: Atem anhalten</li><li><kbd>' + keyName(CFG.keys.spot) + '</kbd>: Spektiv · <kbd>' + keyName(CFG.keys.mute) + '</kbd>: Ton · <kbd>Esc</kbd>: Pause</li></ul>') +
         rules + (weather().effect ? '<h2>Wetter · ' + MOOD.label + '</h2><ul><li>' + MOOD.effect + '</li></ul>' : '') +
         '<h2>Modus · ' + MODE.label + '</h2><ul>' + MODE.rules + '</ul>' +
         boardHtml(BASE, -1, 5) +
@@ -1493,6 +1728,7 @@ function startClassic() {
         shotChart(S.log) + boardHtml(BASE, S.rank, 10) +
         '<div class="go">' + TAP + ' für eine neue Serie</div>';
     }
+    if (LANG === 'en') p.innerHTML = tx(p.innerHTML);
     $('overlay').style.display = 'flex'; overlayAt = performance.now();
     document.body.classList.remove('playing');
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();   // sonst gehen Klicks nicht an das Overlay
@@ -1526,7 +1762,7 @@ function startClassic() {
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
   window.addEventListener('blur', () => { S.holding = false; });
-  document.addEventListener('mousemove', e => { if (!touch.recent()) look(e.movementX || 0, e.movementY || 0); });
+  document.addEventListener('mousemove', e => { if (!touch.recent()) look((e.movementX || 0) * CFG.sens, (e.movementY || 0) * CFG.sens); });
   function look(mx, my) {                              // Blick um mx, my Bildpunkte drehen (Maus oder Finger)
     if (S.state !== 'playing' || S.camMode !== 'player' || performance.now() < ignoreMoveUntil) return;
     if (S.spot) { spotter.look(S, mx, my); return; }
@@ -1550,12 +1786,12 @@ function startClassic() {
     S.zi = clamp(S.zi + (e.deltaY < 0 ? 1 : -1), 0, ZOOMS.length - 1);
   }, { passive: false });
   document.addEventListener('keydown', e => {
-    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'Space') { S.holding = true; if (e.code === 'Space') e.preventDefault(); }
-    else if (e.code === 'KeyF') { if (S.state === 'playing' && S.camMode === 'player') spotter.toggle(S); }
-    else if (e.code === 'KeyM') { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.8; toast(muted ? 'Ton aus' : 'Ton an'); }
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === CFG.keys.breath) { S.holding = true; if (e.code === 'Space') e.preventDefault(); }
+    else if (e.code === CFG.keys.spot) { if (S.state === 'playing' && S.camMode === 'player') spotter.toggle(S); }
+    else if (e.code === CFG.keys.mute) { muted = !muted; if (master) master.gain.value = muted ? 0 : CFG.vol; toast(muted ? 'Ton aus' : 'Ton an'); }
     else if (e.code === 'Escape' && !locked) pause();
   });
-  document.addEventListener('keyup', e => { if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'Space') S.holding = false; });
+  document.addEventListener('keyup', e => { if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === CFG.keys.breath) S.holding = false; });
   const touch = setupTouch({ S, fire, pause, look, zooms: ZOOMS.length, dial: false, spot: () => spotter.toggle(S) });
 
   // ---------------------------------------------------------------- Schleife
@@ -1696,8 +1932,9 @@ function startValley(site) {
   const GAME_NAME = 'Zen Sniper · Version ' + (WINTER ? 3 : 2);
   const G = 9.81;                                   // Schwerkraft
   const ZERO = 100;                                 // Gewehr ist auf 100 m eingeschossen
-  const V0 = Math.sqrt(G * 50000);                  // ~700 m/s  -> 1 Strich Fall je 100 m über 100 m
-  const WIND_K = G / 10;                            // -> 0.1 Strich je 1 m/s und 100 m
+  const RIFLE = rifleOf(2);
+  const V0 = Math.sqrt(G * 50000 / RIFLE.drop);     // 7,62 mm: ~700 m/s -> 1 Strich Fall je 100 m über 100 m
+  const WIND_K = RIFLE.wind * G / RIFLE.drop;       // 7,62 mm: 0.1 Strich je 1 m/s und 100 m
   const ZERO_ANGLE = G * ZERO / (2 * V0 * V0);      // Abgangswinkel für den 100-m-Nullpunkt
   const EYE_H = 1.7, TARGET_H = 1.6, PIVOT_Y = 2.6;
   const MAG = MODE.mag;
@@ -1745,7 +1982,7 @@ function startValley(site) {
     $('panel').innerHTML = '<h1>Zen Sniper</h1><p class="sub">WebGL ist in diesem Browser nicht verfügbar.</p>' +
       '<ul><li>Hardwarebeschleunigung in den Browser-Einstellungen einschalten und den Browser neu starten.</li>' +
       '<li>In Chrome zeigt <b>chrome://gpu</b>, ob WebGL aktiv ist.</li>' +
-      '<li>Oder das Spiel in einem anderen Browser öffnen, zum Beispiel Firefox.</li></ul>';
+      '<li>Oder das Spiel in einem anderen Browser öffnen, zum Beispiel Firefox.</li></ul>'; $('panel').innerHTML = tx($('panel').innerHTML);
     $('overlay').style.cursor = 'default';
     throw err;
   }
@@ -2013,14 +2250,14 @@ function startValley(site) {
   function clearMissRings() { for (const r of missRings) { scene.remove(r.m); r.m.material.dispose(); } missRings.length = 0; }
 
   // ---------------------------------------------------------------- Ton (Web Audio, alles synthetisiert)
-  const CAL = 1, ECHO_S = 2.8;      // volles Kaliber mit Druckstoss; das Tal wirft den Knall mehrfach zurück
+  const CAL = RIFLE.cal, ECHO_S = 2.8;      // volles Kaliber mit Druckstoss; das Tal wirft den Knall mehrfach zurück
   let ac = null, master = null, echo = null, noiseBuf = null, windGain = null, muted = false, nextBird = 0;
   function initAudio() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     try {
       ac = new AC();
-      master = ac.createGain(); master.gain.value = muted ? 0 : 0.8; master.connect(ac.destination);
+      master = ac.createGain(); master.gain.value = muted ? 0 : CFG.vol; master.connect(ac.destination);
       // Nachhall der Landschaft: abklingendes Rauschen als Impulsantwort, im Tal mit einzelnen Echos von den Bergwänden
       const ir = ac.createBuffer(2, Math.round(ac.sampleRate * ECHO_S), ac.sampleRate);
       for (let c = 0; c < 2; c++) {
@@ -2153,7 +2390,7 @@ function startValley(site) {
     $('hDist').textContent = L.dist + ' m';
     $('hLvl').textContent = n;
     placeRack();
-    if (MODE.intro) showLesson(lessonText(BASE === 'zenSniperBest' ? 1 : 2, n, L)); else toast(n === 1 ? 'Ziel auf 100 m · einfach draufhalten' : p.note);
+    if (MODE.intro) showLesson(lessonText(BASE === 'zenSniperBest' ? 1 : 2, n, L, RIFLE)); else toast(n === 1 ? 'Ziel auf 100 m · einfach draufhalten' : p.note);
   }
 
   function aimAtTarget() {
@@ -2226,7 +2463,7 @@ function startValley(site) {
     const dir = new THREE.Vector3(-Math.sin(yw) * cy, Math.sin(py), -Math.cos(yw) * cy);
     const sh = simulate(cam.position, dir, S.gameTime);
     sh.e = 0; sh.k = 0;
-    S.shot = sh; S.boltUntil = S.playTime + 0.85; S.recoil = 0.018;
+    S.shot = sh; S.boltUntil = S.playTime + 0.85; S.recoil = 0.018 * RIFLE.recoil;
     S.shotT = S.playTime; S.ejected = false; S.kick = 1; S.recoilYaw = (Math.random() - 0.5) * 0.009;
     const arr = new Float32Array(sh.pts.length * 3); sh.pts.forEach((p, i) => p.toArray(arr, i * 3));
     trail.geometry.dispose(); trail.geometry = new THREE.BufferGeometry(); trail.geometry.setAttribute('position', new THREE.BufferAttribute(arr, 3));
@@ -2283,8 +2520,8 @@ function startValley(site) {
 
   // ---------------------------------------------------------------- HUD & Zielfernrohr
   let msgTimer = 0, toastTimer = 0, overlayAt = 0;
-  function say(html, ms) { const m = $('msg'); m.innerHTML = html; m.classList.add('show'); clearTimeout(msgTimer); msgTimer = setTimeout(() => m.classList.remove('show'), ms || 2000); }
-  function toast(text) { const m = $('toast'); m.textContent = text; m.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => m.classList.remove('show'), 3200); }
+  function say(html, ms) { const m = $('msg'); m.innerHTML = tx(html); m.classList.add('show'); clearTimeout(msgTimer); msgTimer = setTimeout(() => m.classList.remove('show'), ms || 2000); }
+  function toast(text) { const m = $('toast'); m.textContent = tx(text); m.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => m.classList.remove('show'), 3200); }
 
   let hudAmmo = -1;
   function updateHud(force) {
@@ -2296,11 +2533,11 @@ function startValley(site) {
       $('hBest').textContent = best.score + (best.dist ? ' · ' + best.dist + ' m' : '');
     }
     const w = windAt(S.gameTime), a = Math.abs(w);
-    $('hWind').innerHTML = a < 0.05 ? 'still' : '<b>' + (w > 0 ? '→' : '←') + '</b> ' + fmt1(a) + ' m/s';
+    $('hWind').innerHTML = a < 0.05 ? tx('still') : '<b>' + (w > 0 ? '→' : '←') + '</b> ' + fmt1(a) + ' m/s';
     const b = $('breath'); b.style.width = (S.breath * 100).toFixed(0) + '%'; b.className = S.exhausted ? 'low' : '';
-    $('hZoom').textContent = S.spot ? 'Spektiv' : S.scoped ? ZOOMS[S.zi] + '×' : 'aus';
+    $('hZoom').textContent = tx(S.spot ? 'Spektiv' : S.scoped ? ZOOMS[S.zi] + '×' : 'aus');
     const e = Math.round(S.elev * 10) / 10, wd = Math.round(S.wdg * 10) / 10;
-    $('hTurret').textContent = 'Höhe ' + (e > 0 ? '+' : '') + e.toFixed(1) + ' · Seite ' + (wd === 0 ? '0.0' : (wd > 0 ? 'R ' : 'L ') + Math.abs(wd).toFixed(1));
+    $('hTurret').textContent = tx('Höhe ' + (e > 0 ? '+' : '') + e.toFixed(1) + ' · Seite ' + (wd === 0 ? '0.0' : (wd > 0 ? 'R ' : 'L ') + Math.abs(wd).toFixed(1)));
   }
 
   let scopeR = 300, builtKey = '';
@@ -2341,13 +2578,14 @@ function startValley(site) {
 
   function showOverlay(mode) {
     const p = $('panel');
-    const rules = '<h2>Faustregeln · Gewehr auf 100 m eingeschossen</h2><ul>' +
-      '<li>Kugelfall: <b>1 Strich</b> höher je 100 m über 100 m. Bis 200 m einfach draufhalten.</li>' +
-      '<li>Wind: <b>1 Strich</b> gegen den Wind je 10 m/s und 100 m. Beispiel: 5 m/s auf 600 m = 3 Strich.</li>' +
+    const one = x => String(Math.round(x * 10) / 10);
+    const rules = '<h2>Faustregeln · ' + RIFLE.name + ', auf 100 m eingeschossen</h2><ul>' +
+      '<li>Kugelfall: <b>' + RIFLE.drop + ' Strich</b> höher je 100 m über 100 m. Bis 200 m einfach draufhalten.</li>' +
+      '<li>Wind: <b>' + one(RIFLE.wind * 10) + ' Strich</b> gegen den Wind je 10 m/s und 100 m. Beispiel: 5 m/s auf 600 m = ' + one(RIFLE.wind * 30) + ' Strich.</li>' +
       '<li>Statt vorzuhalten: mit den <kbd>Pfeiltasten</kbd> Höhe und Seite am Zielfernrohr verstellen und mittig zielen.</li></ul>';
     if (mode === 'menu') {
       p.innerHTML = '<h1>' + GAME_NAME + '</h1><p class="sub">Ruhig atmen. Wind lesen. Ein Schuss.</p>' +
-        (TOUCH ? touchHelp(true) : '<h2>Steuerung</h2><ul><li>Maus: zielen · Linksklick: schiessen</li><li>Rechtsklick: Zielfernrohr · Mausrad: Zoom</li><li><kbd>Shift</kbd> oder <kbd>Leertaste</kbd> halten: Atem anhalten</li><li><kbd>X</kbd>: Verstellung zurücksetzen · <kbd>F</kbd>: Spektiv · <kbd>M</kbd>: Ton · <kbd>Esc</kbd>: Pause</li></ul>') +
+        (TOUCH ? touchHelp(true) : '<h2>Steuerung</h2><ul><li>Maus: zielen · Linksklick: schiessen</li><li>Rechtsklick: Zielfernrohr · Mausrad: Zoom</li><li><kbd>Shift</kbd> oder <kbd>' + keyName(CFG.keys.breath) + '</kbd> halten: Atem anhalten</li><li><kbd>' + keyName(CFG.keys.reset) + '</kbd>: Verstellung zurücksetzen · <kbd>' + keyName(CFG.keys.spot) + '</kbd>: Spektiv · <kbd>' + keyName(CFG.keys.mute) + '</kbd>: Ton · <kbd>Esc</kbd>: Pause</li></ul>') +
         rules + (weather().effect ? '<h2>Wetter · ' + MOOD.label + '</h2><ul><li>' + MOOD.effect + '</li></ul>' : '') +
         '<h2>Modus · ' + MODE.label + '</h2><ul>' + MODE.rules + '<li>Das bemalte Ziel mit dem orangen Wimpel ist das aktuelle.</li></ul>' +
         boardHtml(BASE, -1, 5) +
@@ -2364,6 +2602,7 @@ function startValley(site) {
         shotChart(S.log) + boardHtml(BASE, S.rank, 10) +
         '<div class="go">' + TAP + ' für eine neue Serie</div>';
     }
+    if (LANG === 'en') p.innerHTML = tx(p.innerHTML);
     $('overlay').style.display = 'flex'; overlayAt = performance.now();
     document.body.classList.remove('playing');
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();   // sonst gehen Klicks nicht an das Overlay
@@ -2397,7 +2636,7 @@ function startValley(site) {
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
   window.addEventListener('blur', () => { S.holding = false; });
-  document.addEventListener('mousemove', e => { if (!touch.recent()) look(e.movementX || 0, e.movementY || 0); });
+  document.addEventListener('mousemove', e => { if (!touch.recent()) look((e.movementX || 0) * CFG.sens, (e.movementY || 0) * CFG.sens); });
   function look(mx, my) {                              // Blick um mx, my Bildpunkte drehen (Maus oder Finger)
     if (S.state !== 'playing' || S.camMode !== 'player' || performance.now() < ignoreMoveUntil) return;
     if (S.spot) { spotter.look(S, mx, my); return; }
@@ -2422,18 +2661,18 @@ function startValley(site) {
   }, { passive: false });
   const DIAL = { ArrowUp: [0.1, 0], ArrowDown: [-0.1, 0], ArrowRight: [0, 0.1], ArrowLeft: [0, -0.1] };
   document.addEventListener('keydown', e => {
-    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'Space') { S.holding = true; if (e.code === 'Space') e.preventDefault(); }
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === CFG.keys.breath) { S.holding = true; if (e.code === 'Space') e.preventDefault(); }
     else if (DIAL[e.code]) {
       e.preventDefault(); if (S.state !== 'playing') return;
       S.elev = clamp(Math.round((S.elev + DIAL[e.code][0]) * 10) / 10, -5, 30); S.wdg = clamp(Math.round((S.wdg + DIAL[e.code][1]) * 10) / 10, -20, 20);
       sfx.tick(); updateHud(false);
     }
-    else if (e.code === 'KeyX') { S.elev = 0; S.wdg = 0; sfx.tick(); updateHud(false); }
-    else if (e.code === 'KeyF') { if (S.state === 'playing' && S.camMode === 'player') spotter.toggle(S); }
-    else if (e.code === 'KeyM') { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.8; toast(muted ? 'Ton aus' : 'Ton an'); }
+    else if (e.code === CFG.keys.reset) { S.elev = 0; S.wdg = 0; sfx.tick(); updateHud(false); }
+    else if (e.code === CFG.keys.spot) { if (S.state === 'playing' && S.camMode === 'player') spotter.toggle(S); }
+    else if (e.code === CFG.keys.mute) { muted = !muted; if (master) master.gain.value = muted ? 0 : CFG.vol; toast(muted ? 'Ton aus' : 'Ton an'); }
     else if (e.code === 'Escape' && !locked) pause();
   });
-  document.addEventListener('keyup', e => { if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'Space') S.holding = false; });
+  document.addEventListener('keyup', e => { if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === CFG.keys.breath) S.holding = false; });
   const touch = setupTouch({ S, fire, pause, look, zooms: ZOOMS.length, dial: true, spot: () => spotter.toggle(S) });
 
   // ---------------------------------------------------------------- Schleife
@@ -2610,34 +2849,59 @@ function startValley(site) {
   let started = false;
   const record = base => { const b = store.get(bestKey(base)); return b && b.score ? 'Rekord: ' + b.score + ' Punkte · ' + b.dist + ' m' : 'Noch kein Rekord'; };
   el('panel').innerHTML = '<h1>Zen Sniper</h1><p class="sub">Welche Version möchtest du spielen?</p><div class="choices">' +
-    '<div class="choice" data-v="1"><h3>Version 1</h3><div class="name">Schiessstand</div><p>Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor. Lädt rund 5 MB.</p><p class="rec" id="rec1"></p></div>' +
-    '<div class="choice" data-v="2"><h3>Version 2</h3><div class="name">Bergtal</div><p>Tal mit Bergen und See in realistischer Grafik. Kugelfall wie bei einem echten Gewehr, Ziele bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. Lädt rund 6 MB.</p><p class="rec" id="rec2"></p></div>' +
-    '<div class="choice" data-v="3"><h3>Version 3</h3><div class="name">Wintertal</div><p>Verschneites Nachbartal mit zugefrorenem See. Gewehr und Regeln wie im Bergtal, aber die Kälte lässt die Kugel stärker fallen und der Wind ist stärker. Lädt rund 5 MB.</p><p class="rec" id="rec3"></p></div>' +
-    '</div><p class="hint"><span class="key">Auch mit den Tasten 1, 2 und 3. </span>Wechseln kannst du später über «Version wechseln».</p>' +
+    '<div class="choice" data-v="1"><h3>Version 1</h3><div class="name">Schiessstand</div><p>Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor. Lädt rund 5 MB.</p><p class="rec">Gewehr: <span class="rifle" id="rifle1"></span></p><p class="rec" id="rec1"></p></div>' +
+    '<div class="choice" data-v="2"><h3>Version 2</h3><div class="name">Bergtal</div><p>Tal mit Bergen und See in realistischer Grafik. Kugelfall wie bei einem echten Gewehr, Ziele bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. Lädt rund 6 MB.</p><p class="rec">Gewehr: <span class="rifle" id="rifle2"></span></p><p class="rec" id="rec2"></p></div>' +
+    '<div class="choice" data-v="3"><h3>Version 3</h3><div class="name">Wintertal</div><p>Verschneites Nachbartal mit zugefrorenem See. Gewehr und Regeln wie im Bergtal, aber die Kälte lässt die Kugel stärker fallen und der Wind ist stärker. Lädt rund 5 MB.</p><p class="rec">Gewehr: <span class="rifle" id="rifle3"></span></p><p class="rec" id="rec3"></p></div>' +
+    '</div><p class="hint"><span class="key">Auch mit den Tasten 1, 2 und 3, Gewehr mit R. </span>Wechseln kannst du später über «Version wechseln».</p>' +
     '<p class="hint">Modus: <span id="mode"></span><span class="key"> (Taste S)</span> · Name für die Bestenliste: <span id="player"></span><span class="key"> (Taste N)</span></p>' +
     '<p class="hint">Wetter: <span id="mood"></span><span class="key"> (Taste W)</span>. Ändert Licht und Sicht, bei Abend, Regen und Nebel auch Wind und Kugelfall.</p>' +
-    '<p class="hint">Grafik: <span id="quality"></span><span class="key"> (Taste G)</span>. «Niedrig» für schwächere Rechner: keine Schatten, weniger Gras.</p>';
+    '<p class="hint">Grafik: <span id="quality"></span><span class="key"> (Taste G)</span>. «Niedrig» für schwächere Rechner. · Sprache: <span id="lang"></span><span class="key"> (Taste L)</span></p>' +
+    '<div class="set"><label>Empfindlichkeit <input type="range" id="sSens" min="0.3" max="2.5" step="0.05"><span id="vSens"></span></label>' +
+    '<label>Lautstärke <input type="range" id="sVol" min="0" max="1" step="0.05"><span id="vVol"></span></label></div>' +
+    '<p class="hint key">Tasten (anklicken, dann neue Taste drücken): Atem <span class="bind" data-k="breath"></span> · Spektiv <span class="bind" data-k="spot"></span> · Ton <span class="bind" data-k="mute"></span> · Verstellung zurücksetzen <span class="bind" data-k="reset"></span></p>';
+  if (LANG === 'en') el('panel').innerHTML = tx(el('panel').innerHTML);
+  el('lang').textContent = LANG === 'en' ? 'English' : 'Deutsch';
+  const nextLang = () => { try { localStorage.setItem('zenSniperLang', LANG === 'en' ? 'de' : 'en'); } catch (e) {} location.replace(location.pathname); };   // ohne ?lang=, sonst bliebe die alte Sprache
+  el('lang').addEventListener('click', e => { e.stopPropagation(); nextLang(); });
+  // Einstellungen: Regler und Tastenbelegung
+  { const sens = el('sSens'), vol = el('sVol'), binds = [...el('panel').querySelectorAll('.bind')]; let waiting = null;
+    const show = () => { sens.value = CFG.sens; vol.value = CFG.vol; el('vSens').textContent = Math.round(CFG.sens * 100) + ' %'; el('vVol').textContent = Math.round(CFG.vol * 100) + ' %';
+      for (const b of binds) b.textContent = tx(waiting === b.dataset.k ? 'Taste drücken …' : keyName(CFG.keys[b.dataset.k])); };
+    sens.addEventListener('input', () => { CFG.sens = +sens.value; saveCfg(); show(); }); vol.addEventListener('input', () => { CFG.vol = +vol.value; saveCfg(); show(); });
+    for (const b of binds) b.addEventListener('click', e => { e.stopPropagation(); waiting = b.dataset.k; show(); });
+    window.addEventListener('keydown', e => {            // fängt die nächste Taste ab, bevor das Menü sie deutet
+      if (!waiting || started) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (e.code !== 'Escape') { CFG.keys[waiting] = e.code; saveCfg(); }
+      waiting = null; show();
+    }, true);
+    show(); }
+  // Gewehr: je Version zwei Kaliber, Rekord und Bestenliste sind je Gewehr getrennt
+  { const k = store.get('zenSniperRifle'); if (k === 1) RIFLE_IDX = 1; }
+  const showRifle = () => { for (const v of [1, 2, 3]) el('rifle' + v).textContent = tx(rifleOf(v).name); };
+  const nextRifle = () => { RIFLE_IDX = 1 - RIFLE_IDX; store.set('zenSniperRifle', RIFLE_IDX); showRifle(); showMode(); };
+  for (const v of [1, 2, 3]) el('rifle' + v).addEventListener('click', e => { e.stopPropagation(); nextRifle(); });
   // Spielmodus und Name: der Rekord auf den Karten gehört zum gewählten Modus
   const modeKeys = Object.keys(MODES);
   { const k = store.get('zenSniperMode'); if (modeKeys.includes(k)) MODE_KEY = k; else if (!store.get('zenSniperBest') && !store.get('zenSniperBest2') && !store.get('zenSniperBest3')) MODE_KEY = 'intro';   // wer neu ist, beginnt mit der Einführung
     const n = store.get('zenSniperName'); if (typeof n === 'string') PLAYER = n; }
-  const showMode = () => { MODE = MODES[MODE_KEY]; el('mode').textContent = MODE.label; el('rec1').textContent = record('zenSniperBest'); el('rec2').textContent = record('zenSniperBest2'); el('rec3').textContent = record('zenSniperBest3'); };
+  const showMode = () => { MODE = MODES[MODE_KEY]; el('mode').textContent = tx(MODE.label); el('rec1').textContent = tx(record('zenSniperBest')); el('rec2').textContent = tx(record('zenSniperBest2')); el('rec3').textContent = tx(record('zenSniperBest3')); };
   const nextMode = () => { MODE_KEY = modeKeys[(modeKeys.indexOf(MODE_KEY) + 1) % modeKeys.length]; store.set('zenSniperMode', MODE_KEY); showMode(); };
-  const showPlayer = () => { el('player').textContent = PLAYER || 'keiner'; };
-  const askPlayer = () => { const n = prompt('Name für die Bestenliste (leer = kein Name):', PLAYER); if (n === null) return; PLAYER = n.replace(/[<>&"']/g, '').trim().slice(0, 16); store.set('zenSniperName', PLAYER); showPlayer(); };
-  showMode(); showPlayer();
+  const showPlayer = () => { el('player').textContent = PLAYER || tx('keiner'); };
+  const askPlayer = () => { const n = prompt(tx('Name für die Bestenliste (leer = kein Name):'), PLAYER); if (n === null) return; PLAYER = n.replace(/[<>&"']/g, '').trim().slice(0, 16); store.set('zenSniperName', PLAYER); showPlayer(); };
+  showMode(); showPlayer(); showRifle();
   el('mode').addEventListener('click', e => { e.stopPropagation(); nextMode(); });
   el('player').addEventListener('click', e => { e.stopPropagation(); askPlayer(); });
   // Wetter: gilt für das nächste Spiel; «zufällig» wählt beim Start eine der Stimmungen
   const moodKeys = [...Object.keys(MOODS), 'zufall'];
   let moodKey = 'klar'; try { const k = localStorage.getItem('zenSniperWeather'); if (moodKeys.includes(k)) moodKey = k; } catch (e) {}
-  const showMood = () => { el('mood').textContent = moodKey === 'zufall' ? 'zufällig' : MOODS[moodKey].label; };
+  const showMood = () => { el('mood').textContent = tx(moodKey === 'zufall' ? 'zufällig' : MOODS[moodKey].label); };
   const nextMood = () => { moodKey = moodKeys[(moodKeys.indexOf(moodKey) + 1) % moodKeys.length]; try { localStorage.setItem('zenSniperWeather', moodKey); } catch (e) {} showMood(); };
   showMood();
   el('mood').addEventListener('click', e => { e.stopPropagation(); nextMood(); });
   el('ad').addEventListener('click', e => e.stopPropagation());   // der Link soll das Spiel nicht starten oder fortsetzen
   // Grafikstufe: gilt ab dem nächsten Start, deshalb lädt die Seite beim Umschalten neu
-  el('quality').textContent = LOW ? 'niedrig' : 'hoch';
+  el('quality').textContent = tx(LOW ? 'niedrig' : 'hoch');
   const toggleQuality = () => { try { localStorage.setItem('zenSniperQuality', LOW ? 'high' : 'low'); } catch (e) {} location.reload(); };
   el('quality').addEventListener('click', e => { e.stopPropagation(); toggleQuality(); });
   el('overlay').style.cursor = 'default';
@@ -2646,7 +2910,7 @@ function startValley(site) {
     el('lTime').style.display = el('hTime').style.display = MODE.time ? 'block' : 'none';
     { const keys = Object.keys(MOODS); MOOD = MOODS[moodKey === 'zufall' ? keys[Math.floor(Math.random() * keys.length)] : moodKey]; }
     el('overlay').style.cursor = 'pointer';
-    el('panel').innerHTML = '<h1>Zen Sniper</h1><p class="sub">Lädt …</p>';
+    el('panel').innerHTML = tx('<h1>Zen Sniper</h1><p class="sub">Lädt …</p>');
     el('switch').style.display = 'block';
     if (v === 3) { MOOD = winterMood(MOOD); FIRS_FILE = 'firs_snow.webp'; }
     if (v === 1) startClassic(); else startValley(v === 3 ? 'winter' : '');
@@ -2656,8 +2920,10 @@ function startValley(site) {
     e.stopPropagation();                               // der Klick soll nicht gleich das Spiel starten
     const c = e.target.closest('.choice'); if (c) start(+c.dataset.v);
   });
-  document.addEventListener('keydown', e => { if (started) return; if (e.key === '1' || e.key === '2' || e.key === '3') start(+e.key); else if (e.key === 'g' || e.key === 'G') toggleQuality(); else if (e.key === 'w' || e.key === 'W') nextMood(); else if (e.key === 's' || e.key === 'S') nextMode(); else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); askPlayer(); } });
+  document.addEventListener('keydown', e => { if (started) return; if (e.key === '1' || e.key === '2' || e.key === '3') start(+e.key); else if (e.key === 'g' || e.key === 'G') toggleQuality(); else if (e.key === 'w' || e.key === 'W') nextMood(); else if (e.key === 's' || e.key === 'S') nextMode(); else if (e.key === 'r' || e.key === 'R') nextRifle(); else if (e.key === 'l' || e.key === 'L') nextLang(); else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); askPlayer(); } });
   el('switch').addEventListener('click', e => { e.stopPropagation(); location.reload(); });
+  // Als App installierbar und ohne Netz spielbar: der Service Worker hält Seite und Dateien im Zwischenspeicher
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 </script>
 </body>

@@ -21,6 +21,12 @@ Beide Versionen haben eine realistische Grafik mit Himmelsfoto, Texturen und rea
 
 Jede vierte Stufe besteht aus drei Klappzielen: weisse Stahlplatten, die nach einem Treffer umfallen und von links nach rechts abgeräumt werden. Nach der Serie zeigt ein Schussbild alle Schüsse auf einer Scheibe, mit mittlerer Abweichung in Strich.
 
+Jede Version hat zwei Gewehre (im Menü auf den Namen klicken oder Taste R): am Schiessstand Kleinkaliber .22 und Matchgewehr .223, in den Tälern 7,62 mm und .338 Magnum. Sie unterscheiden sich in Kugelfall, Windabdrift, Rückstoss und Knall; die Faustregeln im Spiel passen sich an. Rekord und Bestenliste sind je Gewehr getrennt. Die Werte stehen in `RIFLES` in `index.html`.
+
+Im Menü lassen sich Empfindlichkeit, Lautstärke und vier Tasten (Atem, Spektiv, Ton, Verstellung zurücksetzen) einstellen sowie die Sprache wählen (Deutsch oder Englisch, Taste L). Ohne Wahl richtet sich die Sprache nach dem Browser; `?lang=en` oder `?lang=de` erzwingt sie. Die Texte stehen im Code auf Deutsch, die englischen in der Tabelle `EN` in `index.html`: Wer einen deutschen Text ändert, trägt ihn dort nach.
+
+Das Spiel lässt sich als App installieren (`manifest.webmanifest`, Symbole in `assets/icon-*.png`) und läuft danach ohne Netz: `sw.js` hält Seite, three.js und alle Dateien aus `assets/real/` im Zwischenspeicher. Kommt eine Datei in `assets/real/` dazu, gehört sie in die Liste in `sw.js`; fällt eine weg oder wird umbenannt, zusätzlich `CACHE` hochzählen. Das funktioniert nur über https oder localhost.
+
 Auf Handy und Tablet spielst du im Querformat: auf dem Bild wischen zielt, Tasten auf dem Bildschirm ersetzen Maus und Tastatur (Feuer, Zielfernrohr, Zoom, Atem, Pause, im Bergtal die Verstellung). Ohne eigene Wahl startet das Spiel dort mit niedriger Grafikstufe. Mit `?touch=1` in der Adresse erscheinen die Tasten auch am Rechner.
 
 Im Menü wählst du mit der Taste S den Spielmodus:
