@@ -12,7 +12,7 @@
 #   rifle.glb   the rifle turned and placed like blender/rifle_smallbore.py: butt at the origin, barrel along +Y,
 #               forend underside 0.252 m below the eye so it lies on the same sandbag
 #   rocks.glb   six mossy rocks, reduced to about 1200 triangles each, centred, radius about 1
-#   firs.png    three firs rendered from the side under even light, side by side, with transparency;
+#   firs.png    (blender/shrink.py turns it into firs.webp) three firs rendered from the side under even light, side by side, with transparency;
 #               the game draws them on crossed planes
 #   stand.glb   the timber deck of stands.py with wood texture and rounded edges, a burlap sandbag
 #               in the same place and a real ammunition box

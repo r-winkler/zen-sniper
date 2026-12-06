@@ -95,6 +95,10 @@
     .choice { padding: 10px 14px; } .choice .name { font-size: 19px; margin-bottom: 4px; } .choice p { font-size: 12.5px; margin-bottom: 4px; }
     #switch { bottom: 7px; left: 12px; transform: none; padding: 5px 12px; font-size: 11px; } #ad { bottom: 13px; right: 12px; transform: none; font-size: 11px; }
   }
+  #lesson { display: none; position: fixed; left: 18px; top: 150px; width: 232px; z-index: 4; pointer-events: none; padding: 10px 14px; font-size: 13px; line-height: 1.5; background: rgba(20,22,19,.72); border: 1px solid rgba(244,239,228,.2); border-radius: 10px; }
+  #lesson b { font-weight: 500; color: #f0d9a0; } #lesson i { opacity: .65; font-size: 12px; }
+  body:not(.playing) #lesson { display: none !important; }
+  body.touch #lesson { left: calc(50% + 30px); top: 6px; width: 250px; padding: 6px 10px; font-size: 11px; line-height: 1.35; } body.touch #lesson i { display: none; }
   #quality, #mood, #mode, #player { cursor: pointer; text-decoration: underline; }
   #ad { position: absolute; bottom: 24px; right: 26px; font-size: 12px; letter-spacing: .06em; color: #e9e4d6; opacity: .7; text-decoration: none; cursor: pointer; }
   body:not(.playing) #hud .br { visibility: hidden; }   /* sonst liegt der Link auf der Anzeige unten rechts */
@@ -152,6 +156,7 @@
   <button id="tFire">Feuer</button>
 </div>
 <div id="rotate">Bitte das Gerät quer halten.<br>Zen Sniper spielt sich im Querformat.</div>
+<div id="lesson"></div>
 <div id="note"></div>
 <div id="overlay"><div id="panel"><h1>Zen Sniper</h1><p class="sub">Lädt …</p></div><div id="switch">Version wechseln</div><a id="ad" href="https://cambiora.com" target="_blank" rel="noopener">Auch vom Autor: <b>Cambiora</b>, der Währungsrechner ↗</a></div>
 
@@ -402,9 +407,35 @@ const fbm = (x, y) => vnoise(x, y) * 0.55 + vnoise(x * 2.1 + 7.3, y * 2.1 + 3.1)
 // mag: Patronen im Magazin, time: Spielzeit in Sekunden (dann ist die Munition unbegrenzt), rules: Text fürs Menü
 const MODES = {
   serie:     { label: 'Serie', mag: 5, rules: '<li>5 Schuss. Treffer kosten nichts, ein Volltreffer bringt eine Patrone zurück.</li><li>Nach jedem Treffer wird es etwas schwieriger. Leeres Magazin beendet die Serie.</li>' },
-  zeit:      { label: 'Zeitdruck', mag: 5, time: 120, rules: '<li>120 Sekunden, Munition unbegrenzt.</li><li>Ein Treffer bringt 10 Sekunden, ein Volltreffer 15. Die Uhr steht, während das nächste Ziel aufgebaut wird.</li>' },
+  zeit:      { label: 'Zeitdruck', mag: 5, time: 120, free: true, rules: '<li>120 Sekunden, Munition unbegrenzt.</li><li>Ein Treffer bringt 10 Sekunden, ein Volltreffer 15. Die Uhr steht, während das nächste Ziel aufgebaut wird.</li>' },
   einschuss: { label: 'Ein Schuss', mag: 1, rules: '<li>Eine Patrone je Ziel.</li><li>Der erste Fehlschuss beendet die Serie.</li>' },
+  intro:     { label: 'Einführung', mag: 5, free: true, intro: true, rules: '<li>Vier Lektionen: Zielen, Kugelfall, Wind und beides zusammen.</li><li>Munition unbegrenzt, keine Wertung. Danach geht es mit der Serie weiter.</li>' },
 };
+// Einführung: Distanz und Wind der vier Lektionen je Version
+const INTRO = { 1: [{ dist: 100, wind: 0 }, { dist: 200, wind: 0 }, { dist: 100, wind: 3 }, { dist: 200, wind: 2 }],
+                2: [{ dist: 100, wind: 0 }, { dist: 400, wind: 0 }, { dist: 300, wind: 5 }, { dist: 400, wind: 3 }] };
+// Anleitung zur Lektion n in Version v, mit den Werten des aufgebauten Levels L gerechnet
+function lessonText(v, n, L) {
+  const K = TOUCH ? { scope: 'Taste ZF', breath: 'Taste Atem halten', fire: 'Taste Feuer', up: '▲', left: '◀', right: '▶' }
+                  : { scope: 'Rechtsklick', breath: 'Shift oder Leertaste halten', fire: 'Linksklick', up: 'Pfeiltaste ↑', left: 'Pfeiltaste ←', right: 'Pfeiltaste →' };
+  const one = x => (Math.round(x * 10) / 10).toFixed(1);
+  const w = L.w0, side = w > 0 ? 'links' : 'rechts';                       // der Wind kommt von dieser Seite, dorthin wird vorgehalten
+  const drop = one(v === 1 ? (L.dist - 100) / 100 * 5 : (L.dist - 100) / 100);
+  const drift = one(v === 1 ? 0.5 * Math.abs(w) * L.dist / 100 : Math.abs(w) * L.dist / 1000);
+  const rule = v === 1 ? '5 Strich je 100 m über 100 m' : '1 Strich je 100 m über 100 m';
+  const windLine = 'Der Wind weht mit ' + one(Math.abs(w)) + ' m/s von ' + side + ', das zeigen Anzeige und Windsack. Auf ' + L.dist + ' m sind das ' + drift + ' Strich. ';
+  const dialSide = 'Stelle die Seite mit ' + (w > 0 ? K.left : K.right) + ' auf ' + (w > 0 ? 'L ' : 'R ') + drift;
+  let t;
+  if (n === 1) t = 'Ziel auf 100 m, kein Wind. Zielfernrohr öffnen (' + K.scope + '), Atem anhalten (' + K.breath + '), auf die Mitte zielen und schiessen (' + K.fire + ').';
+  else if (n === 2) t = 'Kugelfall. Auf ' + L.dist + ' m fällt die Kugel ' + drop + ' Strich (' + rule + '). ' +
+    (v === 1 ? 'Lege die Marke ' + Math.round(drop) + ' unterhalb der Mitte auf das Ziel.' : 'Stelle die Höhe mit ' + K.up + ' auf +' + drop + ' und ziele mittig.');
+  else if (n === 3) t = 'Wind. ' + windLine + (v === 1 ? 'Halte ' + drift + ' Strich nach ' + side + ', gegen den Wind.' : dialSide + ' und die Höhe auf +' + drop + '.');
+  else t = 'Beides zusammen. ' + windLine + (v === 1 ? 'Halte ' + drop + ' Strich hoch und ' + drift + ' Strich nach ' + side + '.' : dialSide + ' und die Höhe auf +' + drop + '.');
+  return '<b>Lektion ' + n + ' von 4</b><br>' + t + '<br><i>Verfehlt? Die Meldung nennt die Abweichung in Strich.</i>';
+}
+function showLesson(html) { const e = document.getElementById('lesson'); e.innerHTML = html; e.style.display = html ? 'block' : 'none'; }
+// Nach der Einführung geht es im selben Spiel mit der Serie weiter
+function leaveIntro() { MODE_KEY = 'serie'; MODE = MODES.serie; store.set('zenSniperMode', 'serie'); showLesson(''); }
 let MODE = MODES.serie, MODE_KEY = 'serie', PLAYER = '';   // die Versionswahl setzt Modus und Namen vor dem Start
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } },
@@ -543,9 +574,9 @@ function polarTerrain(maxR, S, heightAt, colourAt) {
 }
 
 // Ersetzt die Platzhalter-Bäume old durch Tannen: gekreuzte Flächen mit einem gerenderten Bild (drei Tannen nebeneinander
-// in firs.png). Das Bild ist schon weich beleuchtet; die Flächen nehmen kein Licht an, sonst wäre jede zweite dunkel.
+// in firs.webp). Das Bild ist schon weich beleuchtet; die Flächen nehmen kein Licht an, sonst wäre jede zweite dunkel.
 function loadFirs(scene, old, adjust) {
-  new THREE.TextureLoader().load('assets/real/firs.png', tex => {
+  new THREE.TextureLoader().load('assets/real/firs.webp', tex => {
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
     const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.35, side: THREE.DoubleSide, color: new THREE.Color().setScalar(2) });   // aufgehellt, das Bild ist dunkel gerendert
     swapInstanced(scene, old, [0, 1, 2].map(v => new THREE.Mesh(crossedPlanes(v / 3, (v + 1) / 3, 1.25, 1.3), mat)), adjust);
@@ -1073,12 +1104,13 @@ function startClassic() {
   let best = { score: 0, dist: 0 };
   const BASE = 'zenSniperBest';                              // Schlüssel für Rekord und Bestenliste dieser Version
   { const b = store.get(bestKey(BASE)); if (b && typeof b.score === 'number') best = b; seedBoard(BASE, best); }
-  const saveBest = () => store.set(bestKey(BASE), best);
+  const saveBest = () => { if (!MODE.intro) store.set(bestKey(BASE), best); };
 
   const timers = [];
   const later = (delay, fn) => timers.push({ t: S.playTime + delay, fn });
 
   function levelParams(n) {
+    if (MODE.intro) { const t = INTRO[1][Math.min(n, 4) - 1]; return { dist: t.dist, wind: t.wind, amp: 0, note: '' }; }
     let dist = 100, wind = 0, amp = 0, note = 'Ziel auf 100 m';
     for (let k = 2; k <= n; k++) {
       let type = k <= 7 ? (k % 2 === 0 ? 'D' : 'W') : ['M', 'D', 'W'][(k - 8) % 3];
@@ -1112,7 +1144,7 @@ function startClassic() {
     sockFar.position.set(7, 0, z + 0.5);
     $('hDist').textContent = L.dist + ' m';
     $('hLvl').textContent = n;
-    toast(n === 1 ? 'Ziel auf 100 m · einfach draufhalten' : p.note);
+    if (MODE.intro) showLesson(lessonText(BASE === 'zenSniperBest' ? 1 : 2, n, L)); else toast(n === 1 ? 'Ziel auf 100 m · einfach draufhalten' : p.note);
   }
 
   function newGame() {
@@ -1170,7 +1202,7 @@ function startClassic() {
   function fire() {
     if (S.state !== 'playing' || S.shot || S.busy || S.playTime < S.boltUntil) return;
     if (S.ammo <= 0) { sfx.dry(); return; }
-    if (!MODE.time) S.ammo--;                          // unter Zeitdruck ist die Munition unbegrenzt
+    if (!MODE.free) S.ammo--;                          // unter Zeitdruck und in der Einführung ist die Munition unbegrenzt
     S.shots++;
     const py = aim.pitch + ZERO_ANGLE, cy = Math.cos(py);
     const dir = new THREE.Vector3(-Math.sin(aim.yaw) * cy, Math.sin(py), -Math.cos(aim.yaw) * cy);
@@ -1204,7 +1236,7 @@ function startClassic() {
       if (S.score > best.score) best.score = S.score;
       if (d > best.dist) best.dist = d;
       saveBest();
-      later(Math.max(1.5, (inCam ? 0 : d / SOUND_SPEED) + 1.0), () => { S.busy = false; trail.visible = false; setupLevel(S.level + 1); sfx.chime(); updateHud(true); });
+      later(Math.max(1.5, (inCam ? 0 : d / SOUND_SPEED) + 1.0), () => { S.busy = false; trail.visible = false; if (MODE.intro && S.level >= 4) { sfx.chime(); gameOver(); return; } setupLevel(S.level + 1); sfx.chime(); updateHud(true); });
     } else {
       let txt;
       if (r.type === 'ground' || r.type === 'berm') {
@@ -1228,7 +1260,9 @@ function startClassic() {
 
   function gameOver() {
     S.state = 'over'; S.busy = false; trail.visible = false;
-    S.rank = S.score > 0 ? addToBoard(BASE, boardEntry(S)) : -1;
+    S.introDone = !!MODE.intro;
+    if (S.introDone) { leaveIntro(); best = store.get(bestKey(BASE)) || { score: 0, dist: 0 }; seedBoard(BASE, best); S.rank = -1; }   // ab jetzt zählt die Serie
+    else S.rank = S.score > 0 ? addToBoard(BASE, boardEntry(S)) : -1;
     S.scoped = false; S.yaw = S.pitch = aim.yaw = aim.pitch = 0; S.recoil = 0;
     showOverlay('over');
   }
@@ -1296,6 +1330,9 @@ function startClassic() {
         '<div class="go">' + TAP + ' zum Start</div>';
     } else if (mode === 'pause') {
       p.innerHTML = '<h1>Pause</h1><p class="sub">' + MODE.label + ' · Stufe ' + S.level + ' · ' + L.dist + ' m</p>' + rules + '<div class="go">' + TAP + ' zum Fortsetzen</div>';
+    } else if (S.introDone) {
+      p.innerHTML = '<h1>Einführung geschafft</h1><p class="sub">Du kennst jetzt Kugelfall und Wind.</p>' + rules +
+        '<h2>Wie es weitergeht</h2><ul>' + MODE.rules + '</ul><div class="go">' + TAP + ' für die erste Serie</div>';
     } else {
       const rec = S.score > 0 && S.score >= best.score;
       p.innerHTML = '<h1>' + (MODE.time && S.timeLeft <= 0 ? 'Zeit abgelaufen' : 'Serie beendet') + '</h1><p class="sub">' + (rec ? 'Neuer Rekord.' : 'Ausatmen. Nochmal.') + '</p>' +
@@ -1887,12 +1924,13 @@ function startValley() {
   let best = { score: 0, dist: 0 };
   const BASE = 'zenSniperBest2';                              // Schlüssel für Rekord und Bestenliste dieser Version
   { const b = store.get(bestKey(BASE)); if (b && typeof b.score === 'number') best = b; seedBoard(BASE, best); }
-  const saveBest = () => store.set(bestKey(BASE), best);
+  const saveBest = () => { if (!MODE.intro) store.set(bestKey(BASE), best); };
 
   const timers = [];
   const later = (delay, fn) => timers.push({ t: S.playTime + delay, fn });
 
   function levelParams(n) {
+    if (MODE.intro) { const t = INTRO[2][Math.min(n, 4) - 1]; return { dist: t.dist, wind: t.wind, amp: 0, shrink: 1, note: '' }; }
     let dist = 100, wind = 0, amp = 0, shrink = 1, note = 'Ziel auf 100 m';
     for (let k = 2; k <= n; k++) {
       let type = k <= 7 ? (k % 2 === 0 ? 'D' : 'W') : ['M', 'D', 'W'][(k - 8) % 3];
@@ -1929,7 +1967,7 @@ function startValley() {
     moodFog(scene.fog, 600, 13000, L.dist);
     $('hDist').textContent = L.dist + ' m';
     $('hLvl').textContent = n;
-    toast(n === 1 ? 'Ziel auf 100 m · einfach draufhalten' : p.note);
+    if (MODE.intro) showLesson(lessonText(BASE === 'zenSniperBest' ? 1 : 2, n, L)); else toast(n === 1 ? 'Ziel auf 100 m · einfach draufhalten' : p.note);
   }
 
   function aimAtTarget() {
@@ -1995,7 +2033,7 @@ function startValley() {
   function fire() {
     if (S.state !== 'playing' || S.shot || S.busy || S.playTime < S.boltUntil) return;
     if (S.ammo <= 0) { sfx.dry(); return; }
-    if (!MODE.time) S.ammo--;                          // unter Zeitdruck ist die Munition unbegrenzt
+    if (!MODE.free) S.ammo--;                          // unter Zeitdruck und in der Einführung ist die Munition unbegrenzt
     S.shots++;
     const py = aim.pitch + ZERO_ANGLE + S.elev * 0.001, yw = aim.yaw - S.wdg * 0.001, cy = Math.cos(py);
     const dir = new THREE.Vector3(-Math.sin(yw) * cy, Math.sin(py), -Math.cos(yw) * cy);
@@ -2029,7 +2067,7 @@ function startValley() {
       if (S.score > best.score) best.score = S.score;
       if (d > best.dist) best.dist = d;
       saveBest();
-      later(Math.max(1.5, (inCam ? 0 : d / SOUND_SPEED) + 1.0), () => { S.busy = false; trail.visible = false; setupLevel(S.level + 1); sfx.chime(); updateHud(true); });
+      later(Math.max(1.5, (inCam ? 0 : d / SOUND_SPEED) + 1.0), () => { S.busy = false; trail.visible = false; if (MODE.intro && S.level >= 4) { sfx.chime(); gameOver(); return; } setupLevel(S.level + 1); sfx.chime(); updateHud(true); });
     } else {
       let txt;
       if (r.type === 'ground') { puff(r.pos, 0x9a8a68, 12, 0.08 + d * 0.0008, 1.5 + d * 0.003); sfx.thud(d / SOUND_SPEED, d); }
@@ -2047,7 +2085,9 @@ function startValley() {
 
   function gameOver() {
     S.state = 'over'; S.busy = false; trail.visible = false;
-    S.rank = S.score > 0 ? addToBoard(BASE, boardEntry(S)) : -1;
+    S.introDone = !!MODE.intro;
+    if (S.introDone) { leaveIntro(); best = store.get(bestKey(BASE)) || { score: 0, dist: 0 }; seedBoard(BASE, best); S.rank = -1; }   // ab jetzt zählt die Serie
+    else S.rank = S.score > 0 ? addToBoard(BASE, boardEntry(S)) : -1;
     S.scoped = false; S.recoil = 0; aimAtTarget();
     showOverlay('over');
   }
@@ -2125,6 +2165,9 @@ function startValley() {
         '<div class="go">' + TAP + ' zum Start</div>';
     } else if (mode === 'pause') {
       p.innerHTML = '<h1>Pause</h1><p class="sub">' + MODE.label + ' · Stufe ' + S.level + ' · ' + L.dist + ' m</p>' + rules + '<div class="go">' + TAP + ' zum Fortsetzen</div>';
+    } else if (S.introDone) {
+      p.innerHTML = '<h1>Einführung geschafft</h1><p class="sub">Du kennst jetzt Kugelfall und Wind.</p>' + rules +
+        '<h2>Wie es weitergeht</h2><ul>' + MODE.rules + '</ul><div class="go">' + TAP + ' für die erste Serie</div>';
     } else {
       const rec = S.score > 0 && S.score >= best.score;
       p.innerHTML = '<h1>' + (MODE.time && S.timeLeft <= 0 ? 'Zeit abgelaufen' : 'Serie beendet') + '</h1><p class="sub">' + (rec ? 'Neuer Rekord.' : 'Ausatmen. Nochmal.') + '</p>' +
@@ -2370,15 +2413,16 @@ function startValley() {
   let started = false;
   const record = base => { const b = store.get(bestKey(base)); return b && b.score ? 'Rekord: ' + b.score + ' Punkte · ' + b.dist + ' m' : 'Noch kein Rekord'; };
   el('panel').innerHTML = '<h1>Zen Sniper</h1><p class="sub">Welche Version möchtest du spielen?</p><div class="choices">' +
-    '<div class="choice" data-v="1"><h3>Version 1</h3><div class="name">Schiessstand</div><p>Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor. Lädt rund 12 MB.</p><p class="rec" id="rec1"></p></div>' +
-    '<div class="choice" data-v="2"><h3>Version 2</h3><div class="name">Bergtal</div><p>Tal mit Bergen und See in realistischer Grafik. Kugelfall wie bei einem echten Gewehr, Ziele bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. Lädt rund 19 MB.</p><p class="rec" id="rec2"></p></div>' +
+    '<div class="choice" data-v="1"><h3>Version 1</h3><div class="name">Schiessstand</div><p>Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor. Lädt rund 5 MB.</p><p class="rec" id="rec1"></p></div>' +
+    '<div class="choice" data-v="2"><h3>Version 2</h3><div class="name">Bergtal</div><p>Tal mit Bergen und See in realistischer Grafik. Kugelfall wie bei einem echten Gewehr, Ziele bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. Lädt rund 6 MB.</p><p class="rec" id="rec2"></p></div>' +
     '</div><p class="hint"><span class="key">Auch mit den Tasten 1 und 2. </span>Wechseln kannst du später über «Version wechseln».</p>' +
     '<p class="hint">Modus: <span id="mode"></span><span class="key"> (Taste S)</span> · Name für die Bestenliste: <span id="player"></span><span class="key"> (Taste N)</span></p>' +
     '<p class="hint">Wetter: <span id="mood"></span><span class="key"> (Taste W)</span>. Ändert Licht, Sicht und Luftflimmern, nicht die Flugbahn.</p>' +
     '<p class="hint">Grafik: <span id="quality"></span><span class="key"> (Taste G)</span>. «Niedrig» für schwächere Rechner: keine Schatten, weniger Gras.</p>';
   // Spielmodus und Name: der Rekord auf den Karten gehört zum gewählten Modus
   const modeKeys = Object.keys(MODES);
-  { const k = store.get('zenSniperMode'); if (modeKeys.includes(k)) MODE_KEY = k; const n = store.get('zenSniperName'); if (typeof n === 'string') PLAYER = n; }
+  { const k = store.get('zenSniperMode'); if (modeKeys.includes(k)) MODE_KEY = k; else if (!store.get('zenSniperBest') && !store.get('zenSniperBest2')) MODE_KEY = 'intro';   // wer neu ist, beginnt mit der Einführung
+    const n = store.get('zenSniperName'); if (typeof n === 'string') PLAYER = n; }
   const showMode = () => { MODE = MODES[MODE_KEY]; el('mode').textContent = MODE.label; el('rec1').textContent = record('zenSniperBest'); el('rec2').textContent = record('zenSniperBest2'); };
   const nextMode = () => { MODE_KEY = modeKeys[(modeKeys.indexOf(MODE_KEY) + 1) % modeKeys.length]; store.set('zenSniperMode', MODE_KEY); showMode(); };
   const showPlayer = () => { el('player').textContent = PLAYER || 'keiner'; };
