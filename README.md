@@ -2,7 +2,7 @@
 
 Ruhig atmen. Wind lesen. Ein Schuss.
 
-Zen Sniper ist ein ruhiges Weitschuss-Spiel für die Pause, gebaut nur mit HTML und [three.js](https://threejs.org/). Das ganze Spiel steckt in einer einzigen `index.html`, ohne Build-Schritt und ohne Bild- oder Tondateien.
+Zen Sniper ist ein ruhiges Weitschuss-Spiel für die Pause, gebaut nur mit HTML und [three.js](https://threejs.org/). Der ganze Code steckt in einer einzigen `index.html`, ohne Build-Schritt und ohne Bild- oder Tondateien. Gewehre, Ziele und Gestelle sind kleine 3D-Modelle aus [Blender](https://www.blender.org/).
 
 **Spielen:** https://r-winkler.github.io/zen-sniper/
 
@@ -52,8 +52,9 @@ Beispiel für Version 2: Bei 5 m/s Wind auf 600 m hältst du 5 Strich höher und
 - three.js 0.187 wird von jsDelivr geladen, zum Spielen braucht es deshalb eine Internetverbindung.
 - Die Maus wird mit der Pointer Lock API eingefangen, das Spiel ist für Desktop mit Maus gedacht.
 - Das Fadenkreuz ist ein SVG-Overlay, alle Töne entstehen mit der Web Audio API.
+- Die 3D-Modelle liegen als glTF-Dateien in `assets/models/`. Erzeugt werden sie von den Python-Skripten in `blender/`, zum Beispiel mit `blender --background --python blender/rifle.py`; die `.blend`-Dateien daneben lassen sich in Blender von Hand bearbeiten. Ein erneuter Lauf des Skripts überschreibt Modell und `.blend`.
 - Der Browser muss WebGL unterstützen. Fehlt es, zeigt das Spiel einen Hinweis; meist hilft es, die Hardwarebeschleunigung in den Browser-Einstellungen einzuschalten.
 
 ## Lokal starten
 
-Repository herunterladen und `index.html` im Browser öffnen. Ein Server ist nicht nötig.
+Repository herunterladen, im Ordner `python3 -m http.server` starten und `http://localhost:8000` öffnen. Per Doppelklick auf `index.html` läuft das Spiel auch, der Browser lädt dann aber die 3D-Modelle nicht und zeigt stattdessen einfache Formen aus Quadern.
