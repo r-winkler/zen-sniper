@@ -2,7 +2,7 @@
 #
 #   blender --background --python blender/rifle_smallbore.py
 #
-# Writes blender/rifle_smallbore.blend; running the script again overwrites manual changes to it.
+# Writes blender/rifle_smallbore.blend with the objects RifleSmallbore and RifleSmallboreBolt; running the script again overwrites manual changes to it.
 # blender/realistic.py reads the .blend and writes the textured assets/real/rifle_smallbore.glb.
 #
 # A light .22 rifle fits the strong bullet drop of this version: pale beech stock, thin short barrel,
@@ -40,9 +40,11 @@ box(-0.0215, 0.0215, 0.755, 0.790, -0.044, -0.008, BLACK)                       
 # ---------------------------------------------------------------- action
 tube(0.0135, 0.0135, 0.385, 0.560, 0.0, BLUED, verts=10)                                  # receiver
 box(-0.0135, 0.0135, 0.385, 0.560, -0.022, 0.0, BLUED)
-tube(0.0095, 0.0095, 0.350, 0.385, 0.0, BLUED, verts=8)                                   # bolt end
-rod((0.011, 0.420, -0.002), (0.040, 0.414, -0.020), 0.0038, BLUED)                        # bolt handle
-b.ball((0.043, 0.413, -0.022), 0.0085, BRASS)
+# The bolt is an object of its own, so that the game can turn and pull it back after a shot.
+bolt = Builder(offset=(0, 0, -0.2))
+bolt.tube(0.0095, 0.0095, 0.350, 0.385, 0.0, BLUED, verts=8)                              # bolt end
+bolt.cyl((0.011, 0.420, -0.002), (0.040, 0.414, -0.020), 0.0038, BLUED, verts=8)          # bolt handle
+bolt.ball((0.043, 0.413, -0.022), 0.0085, BRASS)
 box(-0.010, 0.010, 0.455, 0.505, -0.082, -0.050, BLACK)                                   # small magazine
 box(-0.004, 0.004, 0.375, 0.450, -0.088, -0.084, BRASS)                                   # trigger guard
 box(-0.004, 0.004, 0.446, 0.450, -0.088, -0.054, BRASS)
@@ -73,4 +75,5 @@ rod((0.011, 0.485, SZ), (0.030, 0.485, SZ), 0.0095, BRASS)                      
 
 # ---------------------------------------------------------------- join and save
 rifle = b.join("RifleSmallbore")
+bolt.join("RifleSmallboreBolt")
 save("rifle_smallbore.blend")

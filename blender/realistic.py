@@ -84,7 +84,8 @@ for i, o in enumerate(meshes):
     o.parent = None
     bpy.context.view_layer.objects.active = o
     mod = o.modifiers.new("Decimate", 'DECIMATE')
-    mod.ratio = min(1, 2400 / (len(o.data.polygons) * 2))               # the source is in quads
+    mod.ratio = min(1, 500 / (len(o.data.polygons) * 2))                # the source is in quads; 500 triangles each,
+                                                                        # because the game draws hundreds of rocks
     bpy.ops.object.modifier_apply(modifier=mod.name)
     vs = world_verts(o)
     lo = Vector([min(v[k] for v in vs) for k in range(3)])
@@ -367,11 +368,12 @@ export("stand_range.glb", [bench, bag] + ammo)
 
 # ---------------------------------------------------------------- small-bore rifle of version 1
 M = fresh()
-rifle = append("rifle_smallbore.blend", "RifleSmallbore")
-remap(rifle, {"Beech": M["stock"], "Blued": M["blued"], "Black": M["black"], "Rubber": M["rubber"], "Brass": M["brass"], "Glass": M["glass"]})
-soften(rifle, 0.004, segments=3, angle=50)
-box_uv(rifle, 0.5, grain=False)
-export("rifle_smallbore.glb", [rifle])
+parts = [append("rifle_smallbore.blend", name) for name in ("RifleSmallbore", "RifleSmallboreBolt")]   # the game moves the bolt
+for o in parts:
+    remap(o, {"Beech": M["stock"], "Blued": M["blued"], "Black": M["black"], "Rubber": M["rubber"], "Brass": M["brass"], "Glass": M["glass"]})
+    soften(o, 0.004, segments=3, angle=50)
+    box_uv(o, 0.5, grain=False)
+export("rifle_smallbore.glb", parts)
 
 # ---------------------------------------------------------------- target stands and gong
 M = fresh()

@@ -56,6 +56,8 @@
   .choice .rec { font-size: 12px; opacity: .65; margin: 0; }
   #panel .hint { margin: 16px 0 0; font-size: 12px; opacity: .6; letter-spacing: .04em; }
   #switch { display: none; position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); padding: 7px 16px; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; border: 1px solid rgba(244,239,228,.3); border-radius: 16px; background: rgba(27,27,23,.85); opacity: .8; }
+  #note { display: none; position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 30; padding: 6px 14px; font-size: 12px; letter-spacing: .06em; color: #e9e4d6; background: rgba(20, 20, 18, .72); border: 1px solid rgba(240, 217, 160, .35); border-radius: 4px; pointer-events: none; }
+  #quality { cursor: pointer; text-decoration: underline; }
   #switch:hover { opacity: 1; border-color: #f0d9a0; color: #f0d9a0; }
   kbd { font: inherit; font-size: 13px; padding: 1px 6px; border: 1px solid rgba(244,239,228,.35); border-radius: 4px; }
 </style>
@@ -97,6 +99,7 @@
   <div id="mark">▼</div>
 </div>
 
+<div id="note"></div>
 <div id="overlay"><div id="panel"><h1>Zen Sniper</h1><p class="sub">Lädt …</p></div><div id="switch">Version wechseln</div></div>
 
 <script>
@@ -126,6 +129,169 @@ function loadModel(name, use, shadow) {
   }, undefined, () => {});
 }
 window.__zenLoaded = true;
+
+// ================================================================ Grafikstufe, Ladeanzeige, Bildrate
+// Grafik «niedrig» für schwächere Rechner: keine Schatten, einfache Auflösung, gröberes Gelände, ein Drittel des Grases.
+const LOW = (() => { try { return localStorage.getItem('zenSniperQuality') === 'low'; } catch (e) { return false; } })();
+const note = (text, ms) => {
+  const n = document.getElementById('note'); n.textContent = text; n.style.display = text ? 'block' : 'none';
+  clearTimeout(note.timer); if (text && ms) note.timer = setTimeout(() => note(''), ms);
+};
+// Modelle und Texturen laden nach dem Start weiter; bis dahin stehen einfache Formen in der Szene.
+THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => { if (loaded < total) note('Grafik lädt … ' + loaded + ' von ' + total); };
+THREE.DefaultLoadingManager.onLoad = () => note('');
+// Misst einmal die Bildrate der ersten Spielsekunden und weist bei Ruckeln auf die niedrige Grafikstufe hin.
+const fps = { t0: 0, frames: 0, last: 0, done: LOW };
+function watchFps(now, playing) {
+  if (fps.done) return;
+  if (!playing || now - fps.last > 250) { fps.t0 = now + 2000; fps.frames = 0; }   // Pause oder Hänger: neu anfangen, 2 s einschwingen lassen
+  else if (now > fps.t0) {
+    fps.frames++;
+    if (now - fps.t0 > 5000) {
+      fps.done = true;
+      if (fps.frames / 5 < 30) note('Ruckelt es? Über «Version wechseln» ins Menü und dort mit der Taste G die Grafik auf «niedrig» stellen.', 14000);
+    }
+  }
+  fps.last = now;
+}
+
+// ================================================================ Bild im Zielfernrohr
+// Rendert die Szene erst in eine Textur und zeichnet sie dann mit Optik-Fehlern ins Zielfernrohr: zum Rand hin unscharf
+// mit leichten Farbsäumen und dunkler, dazu Luftflimmern, das mit Distanz und Vergrösserung zunimmt.
+//   x, y, w, h   Rechteck auf dem Bildschirm in CSS-Pixeln (y von unten)
+//   radius       Radius des Zielfernrohr-Kreises in CSS-Pixeln, der Kreis liegt mittig im Rechteck
+//   mirage       Stärke des Flimmerns als Winkel in Radiant; cam.fov rechnet ihn in Bildanteile um
+function makeScopePass(renderer) {
+  const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: LOW ? 0 : 4 });
+  const mat = new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false,
+    uniforms: { map: { value: rt.texture }, t: { value: 0 }, mirage: { value: 0 }, circle: { value: new THREE.Vector2(0.5, 0.5) } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `uniform sampler2D map; uniform float t, mirage; uniform vec2 circle; varying vec2 vUv;
+      void main(){
+        vec2 c = vUv - 0.5; float r = length(c / circle);                       // 0 in der Mitte, 1 am Rand des Kreises
+        vec2 uv = vUv;
+        uv.x += mirage * (sin(uv.y * 90.0 - t * 5.0) * 0.6 + sin(uv.y * 47.0 - t * 3.1 + uv.x * 9.0) * 0.4);
+        uv.y += mirage * 0.5 * sin(uv.x * 70.0 + t * 4.3 + uv.y * 13.0);
+        vec2 d = c * smoothstep(0.7, 1.0, r) * 0.012;                            // Unschärfe entlang des Radius
+        vec3 a = texture2D(map, uv).rgb, b = texture2D(map, uv + d).rgb, e = texture2D(map, uv - d).rgb;
+        vec3 col = a * 0.4 + b * 0.2 + e * 0.2 + texture2D(map, uv + 2.0 * d).rgb * 0.1 + texture2D(map, uv - 2.0 * d).rgb * 0.1;
+        col.r = mix(col.r, b.r, 0.35); col.b = mix(col.b, e.b, 0.35);             // Farbsaum
+        col *= 1.0 - 0.5 * smoothstep(0.72, 1.0, r);
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false;
+  const qScene = new THREE.Scene(); qScene.add(quad); const qCam = new THREE.Camera();
+  return (scene, cam, x, y, w, h, radius, mirage, time) => {
+    const dpr = renderer.getPixelRatio(), pw = Math.max(2, Math.round(w * dpr)), ph = Math.max(2, Math.round(h * dpr));
+    if (rt.width !== pw || rt.height !== ph) rt.setSize(pw, ph);
+    renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam); renderer.setRenderTarget(null);
+    mat.uniforms.t.value = time; mat.uniforms.circle.value.set(radius / w, radius / h);
+    mat.uniforms.mirage.value = mirage / THREE.MathUtils.degToRad(cam.fov);
+    renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.setScissorTest(true);
+    renderer.render(qScene, qCam);
+    renderer.setScissorTest(false);
+  };
+}
+
+// ================================================================ Repetieren
+// Verschluss eines Gewehrmodells: nach dem Schuss Kammerstängel hoch, Verschluss zurück, vor, Kammerstängel runter.
+// test(name) wählt die Teile des Verschlusses, (cx, cy) ist die Laufachse im Modell, lift der Drehwinkel, travel der Weg.
+// Die Rückgabe ist eine Funktion: Sekunden seit dem Schuss hinein, Teile werden gestellt.
+function makeBolt(model, test, cx, cy, lift, travel) {
+  const parts = [];
+  model.traverse(o => { if (test(o.name) && !parts.some(p => p.o === o.parent)) parts.push({ o, p0: o.position.clone(), q0: o.quaternion.clone() }); });
+  const axis = new THREE.Vector3(0, 0, 1), q = new THREE.Quaternion(), c = new THREE.Vector3(cx, cy, 0), v = new THREE.Vector3();
+  const ramp = (t, a, b) => { const u = Math.max(0, Math.min(1, (t - a) / (b - a))); return u * u * (3 - 2 * u); };
+  return t => {
+    const open = ramp(t, 0.30, 0.42) - ramp(t, 0.68, 0.80), back = ramp(t, 0.42, 0.54) - ramp(t, 0.58, 0.68);
+    q.setFromAxisAngle(axis, open * lift);
+    for (const p of parts) { p.o.quaternion.copy(q).multiply(p.q0); v.copy(p.p0).sub(c).applyQuaternion(q).add(c); v.z += back * travel; p.o.position.copy(v); }
+  };
+}
+// Ausgeworfene Hülsen: eject(Ort, Geschwindigkeit) wirft eine aus, update(dt, sichtbar) lässt sie fallen und räumt sie ab.
+function makeCasings(scene, radius, length) {
+  const geo = new THREE.CylinderGeometry(radius, radius, length, 8), mat = new THREE.MeshStandardMaterial({ color: '#b08a3a', roughness: 0.35, metalness: 1 }), list = [];
+  return {
+    eject(pos, vel) {
+      const m = new THREE.Mesh(geo, mat); m.position.copy(pos); m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3); scene.add(m);
+      list.push({ m, v: vel.clone(), life: 0, spin: new THREE.Vector3(8 + Math.random() * 14, Math.random() * 10, 6 + Math.random() * 12) });
+    },
+    update(dt, visible) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const c = list[i]; c.life += dt;
+        if (c.life > 1.4) { scene.remove(c.m); list.splice(i, 1); continue; }
+        c.v.y -= 9.8 * dt; c.m.position.addScaledVector(c.v, dt);
+        c.m.rotation.x += c.spin.x * dt; c.m.rotation.y += c.spin.y * dt; c.m.rotation.z += c.spin.z * dt; c.m.visible = visible;
+      }
+    },
+  };
+}
+
+// ================================================================ Treffer-Effekte
+// Weiche runde Flocke für Staub und Funken, Bleispritzer für Treffer auf dem Gong, dunkles Loch für den Erdwall
+function spotTexture(draw) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; draw(cv.getContext('2d'));
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const fxTex = {};
+function fxTexture(kind) {
+  if (fxTex[kind]) return fxTex[kind];
+  return fxTex[kind] = spotTexture(x => {
+    const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    if (kind === 'soft') { g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.45, 'rgba(255,255,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); }
+    else if (kind === 'hole') { g.addColorStop(0, 'rgba(25,17,10,0.95)'); g.addColorStop(0.5, 'rgba(45,32,20,0.7)'); g.addColorStop(1, 'rgba(60,45,30,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); }
+    else {                                                      // Bleispritzer: blankes Metall in der Mitte, dunkler Kranz, Spritzer nach aussen
+      let rs = 5; const rnd = () => (rs = (rs * 16807) % 2147483647) / 2147483647;
+      x.strokeStyle = 'rgba(30,30,32,0.8)';
+      for (let i = 0; i < 22; i++) { const a = rnd() * 6.2832, r = 14 + rnd() * 16; x.lineWidth = 1 + rnd() * 2; x.beginPath(); x.moveTo(32 + Math.cos(a) * 9, 32 + Math.sin(a) * 9); x.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); x.stroke(); }
+      x.fillStyle = 'rgba(32,32,34,0.95)'; x.beginPath(); x.arc(32, 32, 15, 0, 6.2832); x.fill();
+      g.addColorStop(0, '#d5d8db'); g.addColorStop(0.3, '#9fa3a8'); g.addColorStop(0.36, 'rgba(120,124,128,0)'); x.fillStyle = g; x.beginPath(); x.arc(32, 32, 12, 0, 6.2832); x.fill();
+    }
+  });
+}
+// Flache Marke (Durchmesser size) mit einer der Texturen, für Einschläge auf Gong und Wall
+function impactMark(kind, size) {
+  return new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: fxTexture(kind), transparent: true, depthWrite: false }));
+}
+// Staubwolken und Funken einer Szene. dust(Ort, Farbe, Anzahl, Grösse, Streuung) und sparks(Ort, Grösse) erzeugen
+// Teilchen, update(dt) bewegt sie und räumt sie ab.
+function makeEffects(scene) {
+  const parts = [];
+  function add(pos, color, size, ttl, v, spark) {
+    const mat = new THREE.SpriteMaterial({ map: fxTexture('soft'), color, transparent: true, opacity: 0.85, depthWrite: false, fog: !spark, toneMapped: !spark, blending: spark ? THREE.AdditiveBlending : THREE.NormalBlending });
+    const m = new THREE.Sprite(mat); m.position.copy(pos); m.scale.setScalar(size); scene.add(m);
+    parts.push({ m, s: size, life: 0, ttl, v, spark });
+  }
+  return {
+    dust(pos, color, count, size, spread) {
+      for (let i = 0; i < count; i++) add(pos, color, size * (2.6 + Math.random() * 3), 0.9 + Math.random() * 1.1,
+        new THREE.Vector3((Math.random() - 0.5) * spread, Math.random() * spread * 0.9, (Math.random() - 0.2) * spread), false);
+    },
+    sparks(pos, size) {
+      for (let i = 0; i < 14; i++) {
+        const a = Math.random() * 6.2832, out = 2 + Math.random() * 5;
+        add(pos, i % 3 ? 0xffb347 : 0xfff3c4, size * (1 + Math.random() * 1.6), 0.18 + Math.random() * 0.3,
+          new THREE.Vector3(Math.cos(a) * out, Math.sin(a) * out + 1.5, 1 + Math.random() * 4).multiplyScalar(size * 14), true);
+      }
+    },
+    update(dt) {
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const p = parts[i]; p.life += dt;
+        if (p.life >= p.ttl) { scene.remove(p.m); p.m.material.dispose(); parts.splice(i, 1); continue; }
+        p.m.position.addScaledVector(p.v, dt);
+        if (p.spark) { p.v.y -= dt * 9.8 * p.s * 14; p.m.material.opacity = 1 - p.life / p.ttl; }
+        else {
+          p.v.multiplyScalar(Math.exp(-dt * 2.5)); p.v.y -= dt * 0.4;
+          p.m.scale.setScalar(p.s * (1 + p.life * 2.4)); p.m.material.opacity = 0.7 * (1 - p.life / p.ttl);
+        }
+      }
+    },
+  };
+}
 
 // ================================================================ Gemeinsames für die realistische Landschaft
 const sst = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -171,6 +337,7 @@ function detailMap(mat, repeatU, repeatV) {
 // in der Ferne blendet sie aus, sonst sähe man das Kachelmuster; dort gibt eine zweite, grosse Textur
 // (eine Kachel = 240 m, Luftbild mit Steinflecken) Wiesen und Bergen Struktur.
 function polarTerrain(maxR, S, heightAt, colourAt) {
+  if (LOW) S = Math.round(S * 0.6);
   const rings = [0]; let r = 2.5; while (r < maxR) { rings.push(r); r = r * 1.05 + 0.6; }
   const n = rings.length, pos = new Float32Array(n * S * 3), col = new Float32Array(n * S * 3), uv = new Float32Array(n * S * 2), idx = [], tc = new THREE.Color();
   for (let i = 0; i < n; i++) for (let j = 0; j < S; j++) {
@@ -379,8 +546,8 @@ function makeWater(radius) {
     img.data[o] = (nx / l * 0.5 + 0.5) * 255; img.data[o + 1] = (ny / l * 0.5 + 0.5) * 255; img.data[o + 2] = (1 / l * 0.5 + 0.5) * 255; img.data[o + 3] = 255;
   }
   x.putImageData(img, 0, 0);
-  const nm = new THREE.CanvasTexture(cv); nm.wrapS = nm.wrapT = THREE.RepeatWrapping; nm.repeat.set(radius / 45, radius / 45); nm.anisotropy = 8;
-  const water = new THREE.Mesh(new THREE.CircleGeometry(radius, 72), new THREE.MeshStandardMaterial({ color: '#27485a', roughness: 0.06, metalness: 0.0, normalMap: nm, normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: 2.2 }));
+  const nm = new THREE.CanvasTexture(cv); nm.wrapS = nm.wrapT = THREE.RepeatWrapping; nm.repeat.set(radius / 45, radius / 45);   // ohne anisotrope Filterung: flach gesehen glättet sich das Wasser zum Spiegel, sonst gäbe es Streifen
+  const water = new THREE.Mesh(new THREE.CircleGeometry(radius, 72), new THREE.MeshStandardMaterial({ color: '#27485a', roughness: 0.14, metalness: 0.0, normalMap: nm, normalScale: new THREE.Vector2(0.12, 0.12), envMapIntensity: 2.2 }));
   water.rotation.x = -Math.PI / 2;
   water.userData.update = t => { nm.offset.set(t * 0.004, t * 0.0025); };
   return water;
@@ -468,10 +635,10 @@ function startClassic() {
     $('overlay').style.cursor = 'default';
     throw err;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(LOW ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !LOW;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
@@ -565,7 +732,7 @@ function startClassic() {
     loadModel('rocks', make => swapInstanced(scene, [rocks], natureParts(make, 'Rock')));
 
     // Grasbüschel neben der gemähten Bahn, dazu kleine auf der Bahn selbst
-    const GN = 9000, grass = new THREE.InstancedMesh(new THREE.ConeGeometry(0.05, 1, 3), lam('#6f8a3c'), GN);
+    const GN = LOW ? 3000 : 9000, grass = new THREE.InstancedMesh(new THREE.ConeGeometry(0.05, 1, 3), lam('#6f8a3c'), GN);
     for (let i = 0; i < GN; i++) {
       const lane = i % 6 === 0, side = srand() < 0.5 ? -1 : 1;
       let x = lane ? (srand() * 2 - 1) * 12 : side * (12.5 + Math.pow(srand(), 1.6) * 60), z = 14 - Math.pow(srand(), 1.5) * (lane ? 110 : 190);
@@ -596,6 +763,7 @@ function startClassic() {
     loadModel('stand_range', make => { const m = make(); m.traverse(o => { if (o.isMesh) o.receiveShadow = true; }); stand.clear(); stand.add(m); rest.on = true; }, true);
   }
   const rifle = new THREE.Group();
+  let bolt = null; const casings = makeCasings(scene, 0.0029, 0.016);   // Kleinkaliberhülsen
   {
     const dark = lam('#2b2d2f'), wood = lam('#5a4028');
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.85, 8), dark); barrel.rotation.x = Math.PI / 2; barrel.position.set(0, -0.2, -1.25);
@@ -603,7 +771,7 @@ function startClassic() {
     const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.3, 10), dark); tube.rotation.x = Math.PI / 2; tube.position.set(0, -0.155, -0.62);
     rifle.add(barrel, body, tube);
     scene.add(rifle);
-    loadModel('rifle_smallbore', make => { const m = make(); m.position.z = -0.25; rifle.clear(); rifle.add(m); });   // Kleinkalibergewehr
+    loadModel('rifle_smallbore', make => { const m = make(); m.position.z = -0.25; rifle.clear(); rifle.add(m); bolt = makeBolt(m, n => n.includes('Bolt'), 0, -0.2, 1.1, 0.04); });   // Kleinkalibergewehr
   }
   const rest = makeRest(rifle, cam, new THREE.Vector3(0, 0, 0), 0, new THREE.Vector3(0, -0.25, -0.88), new THREE.Vector3(0, EYE - 0.253, -0.88));
   {
@@ -651,26 +819,31 @@ function startClassic() {
   tracer.visible = false; scene.add(tracer);
   const trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0.75, fog: false }));
   trail.frustumCulled = false; trail.visible = false; scene.add(trail);
-  const puffG = new THREE.IcosahedronGeometry(1, 0), puffs = [];
-  function puff(pos, color, count, size, spread) {
-    for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(puffG, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }));
-      m.position.copy(pos);
-      const s = size * (0.5 + Math.random() * 0.8);
-      m.scale.setScalar(s);
-      puffs.push({ m, s, life: 0, ttl: 0.8 + Math.random() * 0.7, v: new THREE.Vector3((Math.random() - 0.5) * spread, Math.random() * spread * 0.9, (Math.random() - 0.2) * spread) });
-      scene.add(m);
-    }
-  }
+  const fx = makeEffects(scene), puff = fx.dust;
 
   // ---------------------------------------------------------------- Ton (Web Audio, alles synthetisiert)
-  let ac = null, master = null, noiseBuf = null, windGain = null, muted = false;
+  const CAL = 0.45, ECHO_S = 1.3;   // Kleinkaliber: heller, kurzer Knall; offenes Gelände hallt nur kurz nach
+  let ac = null, master = null, echo = null, noiseBuf = null, windGain = null, muted = false, nextBird = 0;
   function initAudio() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     try {
       ac = new AC();
       master = ac.createGain(); master.gain.value = muted ? 0 : 0.8; master.connect(ac.destination);
+      // Nachhall der Landschaft: abklingendes Rauschen als Impulsantwort, im Tal mit einzelnen Echos von den Bergwänden
+      const ir = ac.createBuffer(2, Math.round(ac.sampleRate * ECHO_S), ac.sampleRate);
+      for (let c = 0; c < 2; c++) {
+        const b = ir.getChannelData(c);
+        for (let i = 0; i < b.length; i++) {
+          const ts = i / ac.sampleRate, x = i / b.length;
+          let a = Math.pow(1 - x, 3) * (ts < 0.03 ? 0 : 1);
+          if (ECHO_S > 2) for (const [at, amp] of [[0.55, 2.2], [1.15, 1.6], [1.8, 1.2]]) a += amp * Math.exp(-Math.pow((ts - at - c * 0.04) / 0.05, 2)) * (1 - x);
+          b[i] = (Math.random() * 2 - 1) * a;
+        }
+      }
+      echo = ac.createConvolver(); echo.buffer = ir;
+      const elp = ac.createBiquadFilter(); elp.type = 'lowpass'; elp.frequency.value = 1500;
+      const eg = ac.createGain(); eg.gain.value = 0.22; echo.connect(elp); elp.connect(eg); eg.connect(master);
       noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
       const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       const src = ac.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
@@ -679,26 +852,32 @@ function startClassic() {
       src.connect(lp); lp.connect(windGain); windGain.connect(master); src.start();
     } catch (e) { ac = null; }
   }
-  function noise(t, dur, type, f0, f1, g0) {
+  const wetSend = (g, wet) => { if (wet && echo) { const w = ac.createGain(); w.gain.value = wet; g.connect(w); w.connect(echo); } };   // Anteil in den Nachhall
+  function noise(t, dur, type, f0, f1, g0, wet) {
     const src = ac.createBufferSource(); src.buffer = noiseBuf;
     const f = ac.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
     const g = ac.createGain(); g.gain.setValueAtTime(g0, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(f); f.connect(g); g.connect(master);
+    src.connect(f); f.connect(g); g.connect(master); wetSend(g, wet);
     src.start(t, Math.random() * 0.9, dur + 0.05);
   }
-  function tone(t, f0, f1, dur, g0) {
+  function tone(t, f0, f1, dur, g0, wet) {
     const o = ac.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
     const g = ac.createGain(); g.gain.setValueAtTime(g0, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05);
+    o.connect(g); g.connect(master); wetSend(g, wet); o.start(t); o.stop(t + dur + 0.05);
   }
   const sfx = {
     shot() { if (!ac) return; const t = ac.currentTime;
-      noise(t, 0.3, 'lowpass', 5200, 240, 1.0); noise(t + 0.03, 1.0, 'lowpass', 800, 110, 0.2); tone(t, 150, 38, 0.2, 0.9);
+      noise(t, 0.012, 'highpass', 2400, 2400, 0.9);                                             // Knall
+      noise(t, 0.12 + 0.2 * CAL, 'lowpass', 6200, 260, 1.0, 0.9);                              // Mündungsknall, hallt nach
+      noise(t + 0.02, 0.3 + 0.7 * CAL, 'lowpass', 900, 90, 0.3 * CAL, 0.6);                    // Grollen
+      tone(t, 120 + 60 / CAL, 38, 0.1 + 0.12 * CAL, 0.9 * CAL);                                // Druckstoss
       noise(t + 0.42, 0.05, 'bandpass', 2600, 2000, 0.22); noise(t + 0.62, 0.06, 'bandpass', 1800, 1400, 0.28); },
     pling(delay, bull, dist) { if (!ac) return; const t = ac.currentTime + delay, vol = clamp(1.15 - dist / 900, 0.4, 1), base = bull ? 1180 : 880;
-      [1, 2.76, 5.4, 8.93].forEach((r, i) => tone(t, base * r, base * r, 1.7 / (i * 0.7 + 1), 0.3 * vol / (i + 1)));
+      [1, 2.76, 5.4, 8.93].forEach((r, i) => tone(t, base * r, base * r, 1.7 / (i * 0.7 + 1), 0.3 * vol / (i + 1), 0.25));
       noise(t, 0.03, 'highpass', 3000, 3000, 0.18 * vol); },
     thud(delay, dist) { if (!ac) return; noise(ac.currentTime + delay, 0.16, 'lowpass', 480, 110, 0.4 * clamp(1.15 - dist / 900, 0.4, 1)); },
+    bird() { if (!ac) return; let t = ac.currentTime + 0.05; const base = 2600 + Math.random() * 2200, n = 2 + (Math.random() * 4 | 0), vol = 0.008 + Math.random() * 0.014;
+      for (let i = 0; i < n; i++) { tone(t, base * (1 + Math.random() * 0.15), base * (0.8 + Math.random() * 0.5), 0.07 + Math.random() * 0.06, vol, 0.5); t += 0.11 + Math.random() * 0.09; } },
     dry() { if (!ac) return; noise(ac.currentTime, 0.03, 'bandpass', 3000, 2400, 0.2); },
     chime() { if (!ac) return; const t = ac.currentTime; tone(t, 660, 660, 0.5, 0.08); tone(t + 0.12, 990, 990, 0.7, 0.07); },
   };
@@ -817,7 +996,8 @@ function startClassic() {
     const dir = new THREE.Vector3(-Math.sin(aim.yaw) * cy, Math.sin(py), -Math.cos(aim.yaw) * cy);
     const sh = simulate(cam.position, dir, S.gameTime);
     sh.e = 0; sh.k = 0;
-    S.shot = sh; S.boltUntil = S.playTime + 0.85; S.recoil = 0.009;
+    S.shot = sh; S.boltUntil = S.playTime + 0.85; S.recoil = 0.007;
+    S.shotT = S.playTime; S.ejected = false; S.kick = 1; S.recoilYaw = (Math.random() - 0.5) * 0.004;
     const arr = new Float32Array(sh.pts.length * 3); sh.pts.forEach((p, i) => p.toArray(arr, i * 3));
     trail.geometry.dispose(); trail.geometry = new THREE.BufferGeometry(); trail.geometry.setAttribute('position', new THREE.BufferAttribute(arr, 3));
     trail.geometry.setDrawRange(0, 1); trail.visible = true; tracer.visible = true;
@@ -834,9 +1014,10 @@ function startClassic() {
       const before = S.ammo; S.ammo = Math.min(MAG, S.ammo + (r.bull ? 2 : 1));
       const bonus = S.ammo - before > 1;
       S.busy = true; S.swingT = S.playTime; S.flash = 1;
-      const m = new THREE.Mesh(new THREE.CircleGeometry(0.045, 10), new THREE.MeshBasicMaterial({ color: 0x2a2a2a }));
+      const m = impactMark('splash', 0.16); m.rotation.z = Math.random() * 6.28;
       m.position.set(r.off.dx, TARGET_H + r.off.dy - PIVOT_Y, 0.04); swing.add(m); marks.push(m);
-      puff(r.pos, 0xfff0c0, 5, inCam ? 0.03 : 0.025 + d * 0.0003, 2.5);
+      puff(r.pos, 0xb9b4aa, 5, inCam ? 0.03 : 0.025 + d * 0.0003, 2.5); fx.sparks(r.pos, inCam ? 0.03 : 0.025 + d * 0.0003);
+      S.swingTwist = clamp(r.off.dx / 0.6, -1, 1);
       sfx.pling(inCam ? 0 : d / SOUND_SPEED, r.bull, inCam ? 0 : d);
       say((r.bull ? '<b>Volltreffer</b> · ' : '<b>Treffer</b> · ') + d + ' m · +' + pts + (bonus ? ' · +1 Patrone' : ''), 2200);
       if (S.score > best.score) best.score = S.score;
@@ -846,12 +1027,12 @@ function startClassic() {
     } else {
       let txt;
       if (r.type === 'ground' || r.type === 'berm') {
-        puff(r.pos, r.type === 'ground' ? 0xcdb98a : 0xd9c39a, 9, 0.08 + d * 0.0008, 1.5 + d * 0.003);
+        puff(r.pos, r.type === 'ground' ? 0x9a8a68 : 0xa8926a, 12, 0.08 + d * 0.0008, 1.5 + d * 0.003);
         sfx.thud(d / SOUND_SPEED, d);
       }
       if (r.type === 'berm') {
-        const m = new THREE.Mesh(new THREE.CircleGeometry(0.1 + d * 0.0005, 8), new THREE.MeshBasicMaterial({ color: 0x3a2a1a }));
-        m.position.copy(r.pos); scene.add(m); bermMarks.push(m);
+        const m = impactMark('hole', 0.3 + d * 0.0015);
+        m.position.copy(r.pos); m.position.z += 0.03; scene.add(m); bermMarks.push(m);
       }
       if (r.off) {
         const part = (v, pos, neg) => Math.abs(v) < 0.05 ? '' : fmt1(Math.abs(v)) + ' m ' + (v > 0 ? pos : neg) + ' (' + fmt1(Math.abs(v) / d * 1000) + ' Strich)';
@@ -1003,6 +1184,7 @@ function startClassic() {
 
   // ---------------------------------------------------------------- Schleife
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
+  const scopePass = makeScopePass(renderer), MIRAGE = 0.00005;   // Luftflimmern: Winkel in Radiant je 1000 m Distanz
   function resize() {
     const W = window.innerWidth, H = window.innerHeight;
     renderer.setSize(W, H, false);
@@ -1030,18 +1212,20 @@ function startClassic() {
     const A = 0.0011 * S.swayF, t = S.playTime;
     aim.yaw = S.yaw + A * (Math.sin(t * 0.9) + 0.5 * Math.sin(t * 2.3 + 1));
     aim.pitch = S.pitch + A * (Math.sin(t * 1.1 + 2) + 0.5 * Math.sin(t * 1.9));
-    S.recoil *= Math.exp(-dt * 7);
+    S.recoil *= Math.exp(-dt * 7); S.recoilYaw = (S.recoilYaw || 0) * Math.exp(-dt * 7); S.kick = (S.kick || 0) * Math.exp(-dt * 11);
 
     // Ziel, Pendeln, Aufblitzen
     target.position.x = targetXAt(S.gameTime);
     const st = S.playTime - S.swingT;
-    swing.rotation.x = st < 4 ? -0.32 * Math.exp(-1.6 * st) * Math.sin(8 * st) : 0;
-    S.flash = Math.max(0, S.flash - dt * 3); faceMat.emissiveIntensity = S.flash * 0.6;
+    swing.rotation.x = st < 5 ? -0.42 * Math.exp(-1.2 * st) * Math.sin(8 * st) : 0;
+    swing.rotation.y = st < 5 ? -0.5 * (S.swingTwist || 0) * Math.exp(-1.5 * st) * Math.sin(5.5 * st) : 0;   // seitlich getroffen dreht sich die Scheibe
+    S.flash = Math.max(0, S.flash - dt * 3); faceMat.emissiveIntensity = S.flash * 0.2;
 
     // Windsäcke
     const w = windAt(S.gameTime), aw = Math.abs(w);
     for (const g of [sockNear, sockFar]) g.userData.update(w, t);
     if (windGain && ac) windGain.gain.setTargetAtTime(0.012 + 0.011 * aw, ac.currentTime, 0.6);
+    if (ac && ac.currentTime > nextBird) { if (nextBird) sfx.bird(); nextBird = ac.currentTime + 3 + Math.random() * 9; }   // ab und zu ein Vogel
 
     // Kugel
     const sh = S.shot;
@@ -1067,26 +1251,33 @@ function startClassic() {
     }
 
     // Staub
-    for (let i = puffs.length - 1; i >= 0; i--) {
-      const p = puffs[i]; p.life += dt;
-      if (p.life >= p.ttl) { scene.remove(p.m); p.m.material.dispose(); puffs.splice(i, 1); continue; }
-      p.m.position.addScaledVector(p.v, dt); p.v.multiplyScalar(Math.exp(-dt * 2.5)); p.v.y -= dt * 0.6;
-      p.m.scale.setScalar(p.s * (1 + p.life * 2.2)); p.m.material.opacity = 0.9 * (1 - p.life / p.ttl);
-    }
+    fx.update(dt);
     updateHud(false);
   }
 
   let last = performance.now();
   function frame(now) {
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    watchFps(now, S.state === 'playing');
     if (S.state === 'playing') update(dt);
 
     const inCam = S.camMode === 'bullet' && S.state !== 'menu';
     const scopeOn = S.scoped && !inCam && (S.state === 'playing' || S.state === 'paused');
     const fovT = S.scoped ? fovForZoom(ZOOMS[S.zi]) : BASE_FOV;
     if (Math.abs(cam.fov - fovT) > 0.002) { cam.fov += (fovT - cam.fov) * Math.min(1, dt * 16); if (Math.abs(cam.fov - fovT) < 0.01) cam.fov = fovT; cam.updateProjectionMatrix(); }
-    cam.rotation.set(aim.pitch + S.recoil, aim.yaw, 0);
+    // Rückstoss und Repetieren: Bild springt hoch und verkantet kurz, das Gewehr stösst zurück, der Verschluss wird
+    // durchgezogen und wirft die Hülse aus; dabei wackelt das Bild leicht
+    const sinceShot = S.playTime - (S.shotT ?? -10), cyc = sinceShot > 0.3 && sinceShot < 0.8 ? Math.sin((sinceShot - 0.3) / 0.5 * Math.PI) : 0, kick = S.kick || 0;
+    cam.rotation.set(aim.pitch + S.recoil - cyc * 0.0012, aim.yaw + (S.recoilYaw || 0) + cyc * 0.0016, kick * 0.012 + cyc * 0.005);
     rest.update();
+    rifle.translateZ(kick * 0.012);
+    if (bolt) bolt(sinceShot);
+    if (sinceShot > 0.5 && S.ejected === false) {
+      S.ejected = true;
+      casings.eject(new THREE.Vector3(0.014, -0.19, -0.70).applyQuaternion(rifle.quaternion).add(rifle.position),
+        new THREE.Vector3(1.6 + Math.random() * 0.6, 1.1 + Math.random() * 0.5, 0.3 + Math.random() * 0.4).applyQuaternion(rifle.quaternion));
+    }
+    casings.update(dt, rifle.visible);
     rifle.visible = !S.scoped;
     $('scope').style.display = scopeOn ? 'block' : 'none';
     $('dot').style.display = !S.scoped && !inCam && S.state === 'playing' ? 'block' : 'none';
@@ -1095,7 +1286,8 @@ function startClassic() {
     const active = inCam ? camB : cam;
     sky.position.copy(active.position);
     if (tracer.visible) tracer.scale.setScalar(Math.max(0.02, active.position.distanceTo(tracer.position) * (inCam ? 0.012 : 0.0007)));
-    renderer.render(scene, active);
+    if (scopeOn) { const W = window.innerWidth, H = window.innerHeight; scopePass(scene, cam, 0, 0, W, H, Math.min(W, H) * 0.47, MIRAGE * Math.min(L.dist, 1500) / 1000, now / 1000); }
+    else { renderer.setViewport(0, 0, window.innerWidth, window.innerHeight); renderer.render(scene, active); }
     requestAnimationFrame(frame);
   }
 
@@ -1168,11 +1360,11 @@ function startValley() {
     $('overlay').style.cursor = 'default';
     throw err;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(LOW ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.autoClear = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !LOW;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
@@ -1300,7 +1492,7 @@ function startValley() {
     loadModel('rocks', make => swapInstanced(scene, [rocks], natureParts(make, 'Rock')));
 
     const bladeG = new THREE.ConeGeometry(0.05, 1, 3); bladeG.translate(0, 0.5, 0);
-    const GN = 9000, grass = new THREE.InstancedMesh(bladeG, lam('#ffffff'), GN);   // Platzhalter-Halme, werden durch Grasbüschel ersetzt
+    const GN = LOW ? 3000 : 9000, grass = new THREE.InstancedMesh(bladeG, lam('#ffffff'), GN);   // Platzhalter-Halme, werden durch Grasbüschel ersetzt
     for (let i = 0; i < GN; i++) {
       const x = (srand() * 2 - 1) * 45, z = -2 - Math.pow(srand(), 1.7) * 130;
       if (Math.abs(x) < 3 && z > -4) { dummy.position.set(8, heightAt(8, z), z); } else dummy.position.set(x, heightAt(x, z) - 0.05, z);
@@ -1308,7 +1500,10 @@ function startValley() {
       grass.setMatrixAt(i, dummy.matrix); tc.setHSL(0.19 + srand() * 0.1, 0.5 + srand() * 0.2, 0.3 + srand() * 0.16); grass.setColorAt(i, tc);
     }
     grass.frustumCulled = false; scene.add(grass);
-    grass.visible = false; loadGrass(scene, [grass], (p, sc) => { p.y += 0.03; sc.setScalar(0.5 + sc.y * 1.5); });
+    grass.visible = false; loadGrass(scene, [grass], (p, sc) => {
+      p.y += 0.03; sc.setScalar(0.5 + sc.y * 1.5);
+      if (Math.abs(p.x) < 8 && p.z > -60) sc.multiplyScalar(0.45);            // kurz gehalten in der Schusslinie, sonst steht es im Zielfernrohr vor dem Ziel
+    });
   }
 
   // Schützenstand auf dem Hügel und Gewehr (nur ohne Zielfernrohr sichtbar)
@@ -1319,6 +1514,7 @@ function startValley() {
     loadModel('stand', make => { const m = make(); m.traverse(o => { if (o.isMesh) o.receiveShadow = true; }); stand.clear(); stand.add(m); rest.on = true; }, true);
   }
   const rifle = new THREE.Group();
+  let bolt = null; const casings = makeCasings(scene, 0.006, 0.054);
   {
     const dark = lam('#4a4e55'), wood = lam('#8a623c');
     const cyl = (r1, r2, len, z, y, m) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, len, 10), m); c.rotation.x = Math.PI / 2; c.position.set(0, y, z); rifle.add(c); };
@@ -1328,7 +1524,7 @@ function startValley() {
     cyl(0.02, 0.02, 0.36, -0.55, -0.13, dark); cyl(0.03, 0.022, 0.12, -0.78, -0.13, dark); cyl(0.024, 0.026, 0.08, -0.35, -0.13, dark);
     const tur = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.035, 10), dark); tur.position.set(0, -0.1, -0.56); rifle.add(tur);
     scene.add(rifle);
-    loadModel('rifle', make => { rifle.clear(); rifle.add(make()); });
+    loadModel('rifle', make => { const m = make(); rifle.clear(); rifle.add(m); bolt = makeBolt(m, n => /_bolt_[ab]/.test(n), 0.002, -0.214, 1.2, 0.07); });
   }
   const rest = makeRest(rifle, cam, new THREE.Vector3(0.12, -0.07, 0), 0.05, new THREE.Vector3(0, -0.252, -0.63), new THREE.Vector3(0.08, EYE_Y - 0.381, -0.81));   // etwas tiefer, weil der Blick ins Tal leicht nach unten geht
 
@@ -1410,17 +1606,7 @@ function startValley() {
   tracer.visible = false; scene.add(tracer);
   const trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0.8, fog: false, toneMapped: false }));
   trail.frustumCulled = false; trail.visible = false; scene.add(trail);
-  const puffG = new THREE.IcosahedronGeometry(1, 0), puffs = [];
-  function puff(pos, color, count, size, spread) {
-    for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(puffG, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }));
-      m.position.copy(pos);
-      const s = size * (0.5 + Math.random() * 0.8);
-      m.scale.setScalar(s);
-      puffs.push({ m, s, life: 0, ttl: 0.9 + Math.random() * 0.8, v: new THREE.Vector3((Math.random() - 0.5) * spread, Math.random() * spread * 0.9, (Math.random() - 0.2) * spread) });
-      scene.add(m);
-    }
-  }
+  const fx = makeEffects(scene), puff = fx.dust;
   const ringG = new THREE.RingGeometry(0.72, 1, 24), missRings = [];
   function missRing(pos, d) {
     const m = new THREE.Mesh(ringG, new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.95, fog: false, toneMapped: false, depthTest: false }));
@@ -1429,13 +1615,28 @@ function startValley() {
   function clearMissRings() { for (const r of missRings) { scene.remove(r.m); r.m.material.dispose(); } missRings.length = 0; }
 
   // ---------------------------------------------------------------- Ton (Web Audio, alles synthetisiert)
-  let ac = null, master = null, noiseBuf = null, windGain = null, muted = false;
+  const CAL = 1, ECHO_S = 2.8;      // volles Kaliber mit Druckstoss; das Tal wirft den Knall mehrfach zurück
+  let ac = null, master = null, echo = null, noiseBuf = null, windGain = null, muted = false, nextBird = 0;
   function initAudio() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     try {
       ac = new AC();
       master = ac.createGain(); master.gain.value = muted ? 0 : 0.8; master.connect(ac.destination);
+      // Nachhall der Landschaft: abklingendes Rauschen als Impulsantwort, im Tal mit einzelnen Echos von den Bergwänden
+      const ir = ac.createBuffer(2, Math.round(ac.sampleRate * ECHO_S), ac.sampleRate);
+      for (let c = 0; c < 2; c++) {
+        const b = ir.getChannelData(c);
+        for (let i = 0; i < b.length; i++) {
+          const ts = i / ac.sampleRate, x = i / b.length;
+          let a = Math.pow(1 - x, 3) * (ts < 0.03 ? 0 : 1);
+          if (ECHO_S > 2) for (const [at, amp] of [[0.55, 2.2], [1.15, 1.6], [1.8, 1.2]]) a += amp * Math.exp(-Math.pow((ts - at - c * 0.04) / 0.05, 2)) * (1 - x);
+          b[i] = (Math.random() * 2 - 1) * a;
+        }
+      }
+      echo = ac.createConvolver(); echo.buffer = ir;
+      const elp = ac.createBiquadFilter(); elp.type = 'lowpass'; elp.frequency.value = 1500;
+      const eg = ac.createGain(); eg.gain.value = 0.22; echo.connect(elp); elp.connect(eg); eg.connect(master);
       noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
       const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       const src = ac.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
@@ -1444,26 +1645,32 @@ function startValley() {
       src.connect(lp); lp.connect(windGain); windGain.connect(master); src.start();
     } catch (e) { ac = null; }
   }
-  function noise(t, dur, type, f0, f1, g0) {
+  const wetSend = (g, wet) => { if (wet && echo) { const w = ac.createGain(); w.gain.value = wet; g.connect(w); w.connect(echo); } };   // Anteil in den Nachhall
+  function noise(t, dur, type, f0, f1, g0, wet) {
     const src = ac.createBufferSource(); src.buffer = noiseBuf;
     const f = ac.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
     const g = ac.createGain(); g.gain.setValueAtTime(g0, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(f); f.connect(g); g.connect(master);
+    src.connect(f); f.connect(g); g.connect(master); wetSend(g, wet);
     src.start(t, Math.random() * 0.9, dur + 0.05);
   }
-  function tone(t, f0, f1, dur, g0) {
+  function tone(t, f0, f1, dur, g0, wet) {
     const o = ac.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
     const g = ac.createGain(); g.gain.setValueAtTime(g0, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05);
+    o.connect(g); g.connect(master); wetSend(g, wet); o.start(t); o.stop(t + dur + 0.05);
   }
   const sfx = {
     shot() { if (!ac) return; const t = ac.currentTime;
-      noise(t, 0.3, 'lowpass', 5200, 240, 1.0); noise(t + 0.03, 1.0, 'lowpass', 800, 110, 0.2); tone(t, 150, 38, 0.2, 0.9);
+      noise(t, 0.012, 'highpass', 2400, 2400, 0.9);                                             // Knall
+      noise(t, 0.12 + 0.2 * CAL, 'lowpass', 6200, 260, 1.0, 0.9);                              // Mündungsknall, hallt nach
+      noise(t + 0.02, 0.3 + 0.7 * CAL, 'lowpass', 900, 90, 0.3 * CAL, 0.6);                    // Grollen
+      tone(t, 120 + 60 / CAL, 38, 0.1 + 0.12 * CAL, 0.9 * CAL);                                // Druckstoss
       noise(t + 0.42, 0.05, 'bandpass', 2600, 2000, 0.22); noise(t + 0.62, 0.06, 'bandpass', 1800, 1400, 0.28); },
     pling(delay, bull, dist) { if (!ac) return; const t = ac.currentTime + delay, vol = clamp(1.15 - dist / 900, 0.4, 1), base = bull ? 1180 : 880;
-      [1, 2.76, 5.4, 8.93].forEach((r, i) => tone(t, base * r, base * r, 1.7 / (i * 0.7 + 1), 0.3 * vol / (i + 1)));
+      [1, 2.76, 5.4, 8.93].forEach((r, i) => tone(t, base * r, base * r, 1.7 / (i * 0.7 + 1), 0.3 * vol / (i + 1), 0.25));
       noise(t, 0.03, 'highpass', 3000, 3000, 0.18 * vol); },
     thud(delay, dist) { if (!ac) return; noise(ac.currentTime + delay, 0.16, 'lowpass', 480, 110, 0.4 * clamp(1.15 - dist / 900, 0.4, 1)); },
+    bird() { if (!ac) return; let t = ac.currentTime + 0.05; const base = 2600 + Math.random() * 2200, n = 2 + (Math.random() * 4 | 0), vol = 0.008 + Math.random() * 0.014;
+      for (let i = 0; i < n; i++) { tone(t, base * (1 + Math.random() * 0.15), base * (0.8 + Math.random() * 0.5), 0.07 + Math.random() * 0.06, vol, 0.5); t += 0.11 + Math.random() * 0.09; } },
     dry() { if (!ac) return; noise(ac.currentTime, 0.03, 'bandpass', 3000, 2400, 0.2); },
     chime() { if (!ac) return; const t = ac.currentTime; tone(t, 660, 660, 0.5, 0.08); tone(t + 0.12, 990, 990, 0.7, 0.07); },
   };
@@ -1596,7 +1803,8 @@ function startValley() {
     const dir = new THREE.Vector3(-Math.sin(yw) * cy, Math.sin(py), -Math.cos(yw) * cy);
     const sh = simulate(cam.position, dir, S.gameTime);
     sh.e = 0; sh.k = 0;
-    S.shot = sh; S.boltUntil = S.playTime + 0.85; S.recoil = 0.006;
+    S.shot = sh; S.boltUntil = S.playTime + 0.85; S.recoil = 0.018;
+    S.shotT = S.playTime; S.ejected = false; S.kick = 1; S.recoilYaw = (Math.random() - 0.5) * 0.009;
     const arr = new Float32Array(sh.pts.length * 3); sh.pts.forEach((p, i) => p.toArray(arr, i * 3));
     trail.geometry.dispose(); trail.geometry = new THREE.BufferGeometry(); trail.geometry.setAttribute('position', new THREE.BufferAttribute(arr, 3));
     trail.geometry.setDrawRange(0, 1); trail.visible = true; tracer.visible = true;
@@ -1613,9 +1821,10 @@ function startValley() {
       const before = S.ammo; S.ammo = Math.min(MAG, S.ammo + (r.bull ? 2 : 1));
       const bonus = S.ammo - before > 1;
       S.busy = true; S.swingT = S.playTime; S.flash = 1;
-      const m = new THREE.Mesh(new THREE.CircleGeometry(Math.max(0.03, L.R * 0.07), 10), new THREE.MeshBasicMaterial({ color: 0x2a2a2a }));
+      const m = impactMark('splash', Math.max(0.1, L.R * 0.24)); m.rotation.z = Math.random() * 6.28;
       m.position.set(r.off.dx, TARGET_H - PIVOT_Y + r.off.dy, 0.03 * L.R / 0.6 + 0.012); swing.add(m); marks.push(m);
-      puff(r.pos, 0xfff0c0, 5, inCam ? 0.03 : 0.025 + d * 0.0003, 2.5);
+      puff(r.pos, 0xb9b4aa, 5, inCam ? 0.03 : 0.025 + d * 0.0003, 2.5); fx.sparks(r.pos, inCam ? 0.03 : 0.025 + d * 0.0003);
+      S.swingTwist = clamp(r.off.dx / L.R, -1, 1);
       sfx.pling(inCam ? 0 : d / SOUND_SPEED, r.bull, inCam ? 0 : d);
       say((r.bull ? '<b>Volltreffer</b> · ' : '<b>Treffer</b> · ') + d + ' m · +' + pts + (bonus ? ' · +1 Patrone' : ''), 2200);
       if (S.score > best.score) best.score = S.score;
@@ -1624,7 +1833,7 @@ function startValley() {
       later(Math.max(1.5, (inCam ? 0 : d / SOUND_SPEED) + 1.0), () => { S.busy = false; trail.visible = false; setupLevel(S.level + 1); sfx.chime(); updateHud(true); });
     } else {
       let txt;
-      if (r.type === 'ground') { puff(r.pos, 0xd8c79a, 9, 0.08 + d * 0.0008, 1.5 + d * 0.003); sfx.thud(d / SOUND_SPEED, d); }
+      if (r.type === 'ground') { puff(r.pos, 0x9a8a68, 12, 0.08 + d * 0.0008, 1.5 + d * 0.003); sfx.thud(d / SOUND_SPEED, d); }
       if (r.cross) missRing(r.cross, d);
       if (r.off) {
         const part = (v, pos, neg) => Math.abs(v) < 0.05 ? '' : fmt1(Math.abs(v)) + ' m ' + (v > 0 ? pos : neg) + ' (' + fmt1(Math.abs(v) / d * 1000) + ' Strich)';
@@ -1793,6 +2002,7 @@ function startValley() {
 
   // ---------------------------------------------------------------- Schleife
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
+  const scopePass = makeScopePass(renderer), MIRAGE = 0.00005;   // Luftflimmern: Winkel in Radiant je 1000 m Distanz
   function resize() {
     const W = window.innerWidth, H = window.innerHeight;
     renderer.setSize(W, H, false);
@@ -1843,19 +2053,21 @@ function startValley() {
     const A = 0.0006 * S.swayF, t = S.playTime;
     aim.yaw = S.yaw + A * (Math.sin(t * 0.9) + 0.5 * Math.sin(t * 2.3 + 1));
     aim.pitch = S.pitch + A * (Math.sin(t * 1.1 + 2) + 0.5 * Math.sin(t * 1.9));
-    S.recoil *= Math.exp(-dt * 7);
+    S.recoil *= Math.exp(-dt * 7); S.recoilYaw = (S.recoilYaw || 0) * Math.exp(-dt * 7); S.kick = (S.kick || 0) * Math.exp(-dt * 11);
 
     // Ziel, Pendeln, Aufblitzen
     target.position.x = targetXAt(S.gameTime);
     const st = S.playTime - S.swingT;
-    swing.rotation.x = st < 4 ? -0.32 * Math.exp(-1.6 * st) * Math.sin(8 * st) : 0;
-    S.flash = Math.max(0, S.flash - dt * 3); faceMat.emissiveIntensity = 0.06 + S.flash * 0.6;
+    swing.rotation.x = st < 5 ? -0.42 * Math.exp(-1.2 * st) * Math.sin(8 * st) : 0;
+    swing.rotation.y = st < 5 ? -0.5 * (S.swingTwist || 0) * Math.exp(-1.5 * st) * Math.sin(5.5 * st) : 0;   // seitlich getroffen dreht sich die Scheibe
+    S.flash = Math.max(0, S.flash - dt * 3); faceMat.emissiveIntensity = 0.06 + S.flash * 0.2;
 
     // Windsäcke, Wolken, Windrauschen
     const w = windAt(S.gameTime), aw = Math.abs(w);
     water.userData.update(t);
     for (const g of [sockNear, sockFar]) g.userData.update(w, t);
     if (windGain && ac) windGain.gain.setTargetAtTime(0.012 + 0.011 * aw, ac.currentTime, 0.6);
+    if (ac && ac.currentTime > nextBird) { if (nextBird) sfx.bird(); nextBird = ac.currentTime + 3 + Math.random() * 9; }   // ab und zu ein Vogel
 
     // Kugel
     const sh = S.shot;
@@ -1881,12 +2093,7 @@ function startValley() {
     }
 
     // Staub und Markierungen
-    for (let i = puffs.length - 1; i >= 0; i--) {
-      const p = puffs[i]; p.life += dt;
-      if (p.life >= p.ttl) { scene.remove(p.m); p.m.material.dispose(); puffs.splice(i, 1); continue; }
-      p.m.position.addScaledVector(p.v, dt); p.v.multiplyScalar(Math.exp(-dt * 2.5)); p.v.y -= dt * 0.6;
-      p.m.scale.setScalar(p.s * (1 + p.life * 2.2)); p.m.material.opacity = 0.9 * (1 - p.life / p.ttl);
-    }
+    fx.update(dt);
     for (let i = missRings.length - 1; i >= 0; i--) {
       const r = missRings[i]; r.life += dt;
       if (r.life >= 6) { scene.remove(r.m); r.m.material.dispose(); missRings.splice(i, 1); continue; }
@@ -1898,6 +2105,7 @@ function startValley() {
   let last = performance.now();
   function frame(now) {
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    watchFps(now, S.state === 'playing');
     if (S.state === 'playing') update(dt);
 
     const W = window.innerWidth, H = window.innerHeight;
@@ -1906,9 +2114,20 @@ function startValley() {
     const zt = ZOOMS[S.zi];
     if (Math.abs(S.zoomCur - zt) > 0.01) S.zoomCur += (zt - S.zoomCur) * Math.min(1, dt * 14); else S.zoomCur = zt;
     camZ.fov = fovZ(S.zoomCur); camZ.updateProjectionMatrix();
-    cam.rotation.set(aim.pitch + S.recoil, aim.yaw, 0);
+    // Rückstoss und Repetieren: Bild springt hoch und verkantet kurz, das Gewehr stösst zurück, der Verschluss wird
+    // durchgezogen und wirft die Hülse aus; dabei wackelt das Bild leicht
+    const sinceShot = S.playTime - (S.shotT ?? -10), cyc = sinceShot > 0.3 && sinceShot < 0.8 ? Math.sin((sinceShot - 0.3) / 0.5 * Math.PI) : 0, kick = S.kick || 0;
+    cam.rotation.set(aim.pitch + S.recoil - cyc * 0.0012, aim.yaw + (S.recoilYaw || 0) + cyc * 0.0016, kick * 0.012 + cyc * 0.005);
     camZ.position.copy(cam.position); camZ.rotation.copy(cam.rotation);
     rest.update();
+    rifle.translateZ(kick * 0.035);
+    if (bolt) bolt(sinceShot);
+    if (sinceShot > 0.5 && S.ejected === false) {
+      S.ejected = true;
+      casings.eject(new THREE.Vector3(0.014, -0.205, -0.42).applyQuaternion(rifle.quaternion).add(rifle.position),
+        new THREE.Vector3(2.0 + Math.random() * 0.8, 1.5 + Math.random() * 0.6, 0.4 + Math.random() * 0.5).applyQuaternion(rifle.quaternion));
+    }
+    casings.update(dt, rifle.visible);
     rifle.visible = !S.scoped && !inCam;
     $('scope').style.display = $('blur').style.display = scopeOn ? 'block' : 'none';
     $('dot').style.display = !S.scoped && !inCam && S.state === 'playing' ? 'block' : 'none';
@@ -1923,10 +2142,7 @@ function startValley() {
     if (scopeOn) {
       // vergrössertes Bild nur im Quadrat um das Zielfernrohr; die Ecken deckt der Tubus ab
       const x = W / 2 - scopeR, y = H / 2 - scopeR, s = scopeR * 2;
-      renderer.setViewport(x, y, s, s); renderer.setScissor(x, y, s, s); renderer.setScissorTest(true);
-      renderer.clearDepth();
-      renderer.render(scene, camZ);
-      renderer.setScissorTest(false);
+      scopePass(scene, camZ, x, y, s, s, scopeR, MIRAGE * Math.min(L.dist, 1500) / 1000, now / 1000);
     }
     requestAnimationFrame(frame);
   }
@@ -1948,7 +2164,12 @@ function startValley() {
   el('panel').innerHTML = '<h1>Zen Sniper</h1><p class="sub">Welche Version möchtest du spielen?</p><div class="choices">' +
     '<div class="choice" data-v="1"><h3>Version 1</h3><div class="name">Schiessstand</div><p>Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor. Lädt rund 12 MB.</p><p class="rec">' + record('zenSniperBest') + '</p></div>' +
     '<div class="choice" data-v="2"><h3>Version 2</h3><div class="name">Bergtal</div><p>Tal mit Bergen und See in realistischer Grafik. Kugelfall wie bei einem echten Gewehr, Ziele bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. Lädt rund 19 MB.</p><p class="rec">' + record('zenSniperBest2') + '</p></div>' +
-    '</div><p class="hint">Auch mit den Tasten 1 und 2. Wechseln kannst du später über «Version wechseln».</p>';
+    '</div><p class="hint">Auch mit den Tasten 1 und 2. Wechseln kannst du später über «Version wechseln».</p>' +
+    '<p class="hint">Grafik: <span id="quality"></span> (Taste G). «Niedrig» für schwächere Rechner: keine Schatten, weniger Gras.</p>';
+  // Grafikstufe: gilt ab dem nächsten Start, deshalb lädt die Seite beim Umschalten neu
+  el('quality').textContent = LOW ? 'niedrig' : 'hoch';
+  const toggleQuality = () => { try { localStorage.setItem('zenSniperQuality', LOW ? 'high' : 'low'); } catch (e) {} location.reload(); };
+  el('quality').addEventListener('click', e => { e.stopPropagation(); toggleQuality(); });
   el('overlay').style.cursor = 'default';
   function start(v) {
     if (started) return; started = true;
@@ -1962,7 +2183,7 @@ function startValley() {
     e.stopPropagation();                               // der Klick soll nicht gleich das Spiel starten
     const c = e.target.closest('.choice'); if (c) start(+c.dataset.v);
   });
-  document.addEventListener('keydown', e => { if (!started && (e.key === '1' || e.key === '2')) start(+e.key); });
+  document.addEventListener('keydown', e => { if (started) return; if (e.key === '1' || e.key === '2') start(+e.key); else if (e.key === 'g' || e.key === 'G') toggleQuality(); });
   el('switch').addEventListener('click', e => { e.stopPropagation(); location.reload(); });
 }
 </script>

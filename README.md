@@ -15,7 +15,7 @@ Beim Start wählst du, welche Version du spielen möchtest.
 | ![Blick durchs Zielfernrohr auf dem Schiessstand](screenshots/schiessstand.png) | ![Blick durchs Zielfernrohr im Bergtal](screenshots/bergtal.png) |
 | Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor. | Tal mit Bergen und See. Kugelfall wie bei einem echten Gewehr, Ziele von 100 bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. |
 
-Beide Versionen haben eine realistische Grafik mit Himmelsfoto, Texturen und realistischen Modellen und laden dafür 12 bis 19 MB.
+Beide Versionen haben eine realistische Grafik mit Himmelsfoto, Texturen und realistischen Modellen und laden dafür 12 bis 19 MB. Auf schwächeren Rechnern lässt sich die Grafik im Menü mit der Taste G auf «niedrig» stellen (keine Schatten, weniger Gras).
 
 ## So wird gespielt
 
