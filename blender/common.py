@@ -82,6 +82,16 @@ class Builder:
         o.scale = size
         return o
 
+    def mesh(self, verts, faces, mat):
+        """Free-form part from vertex positions and faces (lists of vertex indices, counter-clockwise from outside)."""
+        me = bpy.data.meshes.new("Mesh")
+        me.from_pydata([tuple(Vector(v) + self.offset) for v in verts], [], faces)
+        me.update()
+        o = bpy.data.objects.new("Mesh", me)
+        bpy.context.collection.objects.link(o)
+        bpy.context.view_layer.objects.active = o
+        return self._done(mat)
+
     def profile(self, points, half_width, mat, taper=None):
         """Side silhouette of (y, z) points extruded across X. taper(y) scales the width along the length."""
         me = bpy.data.meshes.new("Profile")
@@ -113,6 +123,8 @@ class Builder:
         bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
         bpy.ops.object.join()
         o = bpy.context.active_object
+        bpy.context.scene.cursor.location = (0, 0, 0)          # origin at the scene origin, so the mesh data itself
+        bpy.ops.object.origin_set(type='ORIGIN_CURSOR')        # carries the positions (the game instances raw geometry)
         o.name = o.data.name = name
         for p in o.data.polygons:
             p.use_smooth = False
