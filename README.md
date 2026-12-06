@@ -17,6 +17,10 @@ Beim Start wählst du, welche Version du spielen möchtest.
 
 Beide Versionen haben eine realistische Grafik mit Himmelsfoto, Texturen und realistischen Modellen und laden dafür rund 5 bis 6 MB. Auf schwächeren Rechnern lässt sich die Grafik im Menü mit der Taste G auf «niedrig» stellen (keine Schatten, weniger Gras).
 
+**Version 3 · Wintertal** ist ein verschneites Nachbartal mit zugefrorenem See. Gewehr, Distanzen und Regeln sind wie im Bergtal, aber die Kälte lässt die Kugel rund 5 % stärker fallen, der Wind ist ein Viertel stärker, und aus Regen wird Schneefall. Die Szene nutzt denselben Code wie das Bergtal (`startValley('winter')`).
+
+Jede vierte Stufe besteht aus drei Klappzielen: weisse Stahlplatten, die nach einem Treffer umfallen und von links nach rechts abgeräumt werden. Nach der Serie zeigt ein Schussbild alle Schüsse auf einer Scheibe, mit mittlerer Abweichung in Strich.
+
 Auf Handy und Tablet spielst du im Querformat: auf dem Bild wischen zielt, Tasten auf dem Bildschirm ersetzen Maus und Tastatur (Feuer, Zielfernrohr, Zoom, Atem, Pause, im Bergtal die Verstellung). Ohne eigene Wahl startet das Spiel dort mit niedriger Grafikstufe. Mit `?touch=1` in der Adresse erscheinen die Tasten auch am Rechner.
 
 Im Menü wählst du mit der Taste S den Spielmodus:

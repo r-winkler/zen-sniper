@@ -39,10 +39,11 @@
   #dot { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -4px 0 0 -4px; border-radius: 50%; border: 1px solid rgba(0,0,0,.6); background: rgba(255,255,255,.85); display: none; }
   #mark { position: absolute; left: 0; top: 0; width: 20px; height: 20px; margin: -10px 0 0 -10px; display: none; color: #ffb347; font-size: 15px; line-height: 20px; text-align: center; }
   #overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(22,20,16,.5); cursor: pointer; }
-  #panel { max-width: 560px; max-height: calc(100vh - 40px); overflow: auto; box-sizing: border-box; margin: 20px; padding: 32px 40px 28px; background: rgba(27,27,23,.9); border: 1px solid rgba(244,239,228,.16); border-radius: 14px; }
+  #panel { max-width: 700px; max-height: calc(100vh - 40px); overflow: auto; box-sizing: border-box; margin: 20px; padding: 32px 40px 28px; background: rgba(27,27,23,.9); border: 1px solid rgba(244,239,228,.16); border-radius: 14px; }
   #panel h1 { margin: 0; font-weight: 200; font-size: 44px; letter-spacing: .14em; text-transform: uppercase; }
   #panel .sub { margin: 6px 0 18px; opacity: .75; letter-spacing: .08em; }
   #panel h2 { font-size: 11px; letter-spacing: .18em; text-transform: uppercase; opacity: .65; margin: 16px 0 6px; font-weight: 500; }
+  #panel .chart { display: flex; gap: 16px; align-items: center; } #panel .chart svg { flex: none; } #panel .chart ul { font-size: 13px; }
   #panel .board { margin: 0; padding-left: 26px; line-height: 1.55; font-size: 14px; }
   #panel .board b { font-weight: 500; }
   #panel .board .me { color: #f0d9a0; }
@@ -500,6 +501,70 @@ function boardEntry(S) {
   const d = new Date(), two = n => String(n).padStart(2, '0');
   return { score: S.score, dist: S.maxDist, hits: S.hits, shots: S.shots, name: PLAYER, date: two(d.getDate()) + '.' + two(d.getMonth() + 1) + '.' + d.getFullYear() };
 }
+// Klappziele: drei runde, weiss gestrichene Stahlplatten auf Pfosten. Eine getroffene Platte klappt am Fuss nach
+// hinten um und bleibt liegen, bis alle drei gefallen sind.
+function makePlateRack(scene) {
+  const paint = new THREE.MeshStandardMaterial({ color: 0xe9e7e0, roughness: 0.55, metalness: 0.15 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.6, metalness: 0.7 });
+  const group = new THREE.Group(); group.visible = false; scene.add(group);
+  const plates = [0, 1, 2].map(() => {
+    const base = new THREE.Group(), hinge = new THREE.Group(); base.add(hinge);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(1, 0.07, 0.5), steel); foot.position.y = 0.035; base.add(foot);
+    const stem = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1, 0.025), steel); hinge.add(stem);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.022, 36), [steel, paint, steel]); disc.rotation.x = Math.PI / 2; hinge.add(disc);
+    for (const m of [foot, stem, disc]) m.castShadow = true;
+    group.add(base);
+    return { base, hinge, foot, stem, disc, marks: [], t0: -1, h: 1 };
+  });
+  return {
+    // xs: Seitenlage der drei Platten, yAt(x): Bodenhöhe, z: Tiefe, R: Radius, h: Höhe der Plattenmitte über dem Boden
+    place(xs, yAt, z, R, h) {
+      group.visible = true;
+      plates.forEach((p, i) => {
+        p.base.position.set(xs[i], yAt(xs[i]), z); p.hinge.rotation.x = 0; p.t0 = -1; p.h = h;
+        p.foot.scale.set(Math.max(0.5, R * 1.1), 1, 1); p.stem.scale.y = h; p.stem.position.set(0, h / 2, -0.03);
+        p.disc.scale.set(R, 1, R); p.disc.position.y = h;
+        for (const m of p.marks) p.hinge.remove(m); p.marks.length = 0;
+      });
+    },
+    hide() { group.visible = false; },
+    // Platte i fällt; mark ist die Einschlagmarke, dx, dy ihre Lage neben der Plattenmitte
+    hit(i, dx, dy, t, mark) { const p = plates[i]; p.t0 = t; mark.position.set(dx, p.h + dy, 0.016); p.hinge.add(mark); p.marks.push(mark); },
+    update(t) {
+      for (const p of plates) {
+        if (p.t0 < 0) continue;
+        const u = (t - p.t0) / 0.45, flat = Math.PI / 2 - 0.06;
+        p.hinge.rotation.x = -(u < 1 ? flat * u * u : flat - 0.16 * Math.exp(-5 * (u - 1)) * Math.abs(Math.sin(9 * (u - 1))));   // fällt, prallt kurz nach
+      }
+    },
+  };
+}
+
+// Schussauswertung fürs Schlussbild: alle Schüsse der Serie auf einer Scheibe, in Zielradien gemessen, damit nahe und
+// ferne Ziele vergleichbar sind. log: [{ dx, dy (Meter neben der Zielmitte), d (Distanz), R (Zielradius), hit, bull }]
+function shotChart(log) {
+  if (!log || !log.length) return '';
+  const U = 34, C = 100, LIM = 2.6, one = x => (Math.round(x * 10) / 10).toFixed(1);
+  let g = '', mx = 0, my = 0, dev = 0, n = 0;
+  for (const h of log) {
+    let x = h.dx / h.R, y = h.dy / h.R; const r = Math.hypot(x, y), out = r > LIM;
+    if (out) { x *= LIM / r; y *= LIM / r; }
+    const px = (C + x * U).toFixed(1), py = (C - y * U).toFixed(1);
+    g += out ? '<circle cx="' + px + '" cy="' + py + '" r="3" fill="none" stroke="#e89a6a" stroke-width="1.2" stroke-dasharray="2 1.5"/>'
+      : h.hit ? '<circle cx="' + px + '" cy="' + py + '" r="3.2" fill="' + (h.bull ? '#f0d9a0' : '#d8d2c2') + '" stroke="#1b1b17" stroke-width="0.8"/>'
+      : '<circle cx="' + px + '" cy="' + py + '" r="3" fill="none" stroke="#e89a6a" stroke-width="1.4"/>';
+    if (!out) { const sx = h.dx / h.d * 1000, sy = h.dy / h.d * 1000; mx += sx; my += sy; dev += Math.hypot(sx, sy); n++; }   // Ausreisser zählen nicht mit
+  }
+  if (n) { mx /= n; my /= n; dev /= n; }
+  const part = (v, pos, neg) => Math.abs(v) < 0.05 ? '' : one(Math.abs(v)) + ' Strich ' + (v > 0 ? pos : neg);
+  const lean = [part(mx, 'rechts', 'links'), part(my, 'hoch', 'tief')].filter(Boolean).join(' und ') || 'mittig';
+  return '<h2>Schussbild</h2><div class="chart"><svg viewBox="0 0 200 200" width="150" height="150">' +
+    '<rect x="0.5" y="0.5" width="199" height="199" rx="8" fill="rgba(244,239,228,.05)" stroke="rgba(244,239,228,.2)"/>' +
+    '<circle cx="100" cy="100" r="' + U + '" fill="rgba(244,239,228,.13)" stroke="rgba(244,239,228,.5)"/><circle cx="100" cy="100" r="' + (U / 3).toFixed(1) + '" fill="rgba(240,217,160,.22)" stroke="rgba(240,217,160,.6)"/>' +
+    '<path d="M100 8V192M8 100H192" stroke="rgba(244,239,228,.15)"/>' + g + '</svg>' +
+    '<ul>' + (n ? '<li>Im Mittel: <b>' + lean + '</b></li><li>Mittlere Abweichung: <b>' + one(dev) + ' Strich</b></li>' : '') +
+    '<li>Voll: Treffer, hell: Volltreffer, Ring: daneben, gestrichelt: weit daneben (zählt nicht zum Mittel)</li><li>Die Scheibe zeigt jedes Ziel gleich gross.</li></ul></div>';
+}
 const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 
 // Wetter und Tageszeit. Jede Stimmung hat ihr eigenes Himmelsfoto, dazu passend Sonnenstand, Lichtfarben und Dunst.
@@ -515,7 +580,17 @@ const MOODS = {
   nebel: { label: 'Nebel', sky: 'sky_fog.jpg', sunU: 0.634, el: 43.9, sun: 0xfff4e4, sunI: 1.0, skyC: 0xe3e8ee, groundC: 0x8c8573, hemiI: 1.7, fillI: 0.5, env: 0.6, haze: '#d2d5da', fog: 0.14, mirage: 0.2, windF: 0.4, v0: 0.99, effect: 'Fast windstill. Die kalte Luft bremst leicht: Die Kugel fällt etwa 2 % stärker.' },
 };
 const weather = () => MODE.intro ? MOODS.klar : MOOD;   // in der Einführung gelten die Faustregeln genau
-let MOOD = MOODS.klar;                                  // die Versionswahl setzt die gewählte Stimmung vor dem Start
+let MOOD = MOODS.klar;
+// Wintertal: dieselben Stimmungen bei Kälte. Schnee wirft mehr Licht zurück, die kalte Luft bremst die Kugel, der Wind
+// ist stärker, aus Regen wird Schneefall, und der klare Tag bekommt einen Winterhimmel.
+function winterMood(m) {
+  const w = Object.assign({}, m, { groundC: 0xc4ccd8, windF: m.windF * 1.25, v0: m.v0 * 0.975 });
+  if (m === MOODS.klar) Object.assign(w, { sky: 'sky_winter.jpg', sunU: 0.604, el: 52.7, haze: '#dbe5ee', skyC: 0xd4e2ff });
+  if (m.rain) Object.assign(w, { rain: false, snow: true, label: 'Schneefall' });
+  const wind = w.windF >= 1.5 ? 'deutlich stärker' : w.windF > 1.1 ? 'etwas stärker' : w.windF >= 0.7 ? 'wie gewohnt' : 'schwach';
+  w.effect = 'Winterkälte: Die Kugel fällt rund ' + Math.round((1 / (w.v0 * w.v0) - 1) * 100) + ' % stärker, als die Faustregel sagt. Der Wind ist ' + wind + (w.gusty ? ' und immer böig' : '') + '.';
+  return w;
+}                                  // die Versionswahl setzt die gewählte Stimmung vor dem Start
 // Sonnenrichtung im Spiel und der Winkel, um den das Himmelsfoto gedreht wird, damit seine Sonne dort steht
 function moodSun(defaultAz) {
   const azDeg = MOOD.az ?? defaultAz, az = THREE.MathUtils.degToRad(azDeg), el = THREE.MathUtils.degToRad(MOOD.el);
@@ -524,7 +599,25 @@ function moodSun(defaultAz) {
 // Dunst je Level: bei Regen und Nebel reicht die Sicht weniger weit, das Ziel bleibt aber erkennbar
 function moodFog(fog, near, far, dist) { fog.near = near * MOOD.fog; fog.far = Math.max(far * MOOD.fog, dist * 2.2); }
 // Regen: Striche in einem Kasten um die Kamera, die fallen, vom Seitenwind schräg gestellt werden und oben wieder eintreten
-function makeRain(scene) {
+function makeRain(scene, snow) {
+  if (snow) {                                           // Schneefall: weiche Flocken, die langsam fallen und im Wind treiben
+    const N = LOW ? 900 : 2400, R = 14, H = 12, p = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) { p[i * 3] = (Math.random() * 2 - 1) * R; p[i * 3 + 1] = Math.random() * H; p[i * 3 + 2] = (Math.random() * 2 - 1) * R; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    const flakes = new THREE.Points(g, new THREE.PointsMaterial({ map: fxTexture('soft'), size: 0.05, color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
+    flakes.frustumCulled = false; scene.add(flakes);
+    flakes.userData.update = (dt, cam, wind) => {
+      for (let i = 0; i < N; i++) {
+        const j = i * 3;
+        p[j] += (wind * 0.8 + Math.sin(p[j + 1] * 1.7 + i) * 0.35) * dt; p[j + 1] -= (1.1 + (i % 7) * 0.08) * dt;
+        if (p[j + 1] < 0) { p[j + 1] += H; p[j] = (Math.random() * 2 - 1) * R; }
+        if (p[j] > R) p[j] -= 2 * R; else if (p[j] < -R) p[j] += 2 * R;
+      }
+      g.attributes.position.needsUpdate = true;
+      flakes.position.set(cam.x, cam.y - 4, cam.z);
+    };
+    return flakes;
+  }
   const N = LOW ? 700 : 1800, R = 16, H = 14, FALL = 9, LEN = 0.032;
   const p = new Float32Array(N * 3), pos = new Float32Array(N * 6);
   for (let i = 0; i < N; i++) { p[i * 3] = (Math.random() * 2 - 1) * R; p[i * 3 + 1] = Math.random() * H; p[i * 3 + 2] = (Math.random() * 2 - 1) * R; }
@@ -618,8 +711,9 @@ function polarTerrain(maxR, S, heightAt, colourAt) {
 
 // Ersetzt die Platzhalter-Bäume old durch Tannen: gekreuzte Flächen mit einem gerenderten Bild (drei Tannen nebeneinander
 // in firs.webp). Das Bild ist schon weich beleuchtet; die Flächen nehmen kein Licht an, sonst wäre jede zweite dunkel.
+let FIRS_FILE = 'firs.webp';                             // im Wintertal das bereifte Bild
 function loadFirs(scene, old, adjust) {
-  new THREE.TextureLoader().load('assets/real/firs.webp', tex => {
+  new THREE.TextureLoader().load('assets/real/' + FIRS_FILE, tex => {
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
     const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.35, side: THREE.DoubleSide, color: new THREE.Color().setScalar(2) });   // aufgehellt, das Bild ist dunkel gerendert
     swapInstanced(scene, old, [0, 1, 2].map(v => new THREE.Mesh(crossedPlanes(v / 3, (v + 1) / 3, 1.25, 1.3), mat)), adjust);
@@ -899,7 +993,7 @@ function startClassic() {
   const { dir: SUN_DIR, turn: SKY_TURN } = moodSun(-119.4);
   scene.add(new THREE.HemisphereLight(MOOD.skyC, MOOD.groundC, MOOD.hemiI));
   const sun = new THREE.DirectionalLight(MOOD.sun, MOOD.sunI);
-  const rain = MOOD.rain ? makeRain(scene) : null;
+  const rain = MOOD.rain || MOOD.snow ? makeRain(scene, MOOD.snow) : null;
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
   { const sc = sun.shadow.camera; sc.left = -20; sc.right = 20; sc.top = 20; sc.bottom = -20; sc.near = 1; sc.far = 500; }
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.08;
@@ -1148,7 +1242,9 @@ function startClassic() {
   const BASE = 'zenSniperBest';                              // Schlüssel für Rekord und Bestenliste dieser Version
   { const b = store.get(bestKey(BASE)); if (b && typeof b.score === 'number') best = b; seedBoard(BASE, best); }
   const saveBest = () => { if (!MODE.intro) store.set(bestKey(BASE), best); };
+  const HIT_R = () => TARGET_R;
 
+  const rack = makePlateRack(scene);
   const timers = [];
   const later = (delay, fn) => timers.push({ t: S.playTime + delay, fn });
 
@@ -1163,14 +1259,24 @@ function startClassic() {
       else if (type === 'W') { wind += 1.5; note = (wind === 1.5 ? 'Neu: Wind' : 'Mehr Wind') + ' · bis ' + fmt1(wind) + ' m/s' + (wind === 6 ? ' mit Böen' : ''); }
       else { amp = amp ? amp + 0.5 : 1; note = amp === 1 ? 'Neu: bewegtes Ziel' : 'Ziel fährt weiter aus'; }
     }
-    return { dist, wind, amp, note };
+    const rack = n >= 4 && n % 4 === 0;                // jede vierte Stufe: drei Klappziele, die still stehen
+    if (rack) { amp = 0; note = 'Drei Klappziele · von links nach rechts'; }
+    return { dist, wind, amp, note, rack };
   }
   const windAt = t => L.w0 * (L.gust ? 1 + 0.22 * Math.sin(t * 0.45 + L.phase) + 0.1 * Math.sin(t * 1.17) : 1);
-  const targetXAt = t => L.amp ? L.amp * Math.sin(t * 2 * Math.PI / L.period + L.phase) : 0;
+  const targetXAt = t => (L.off || 0) + (L.amp ? L.amp * Math.sin(t * 2 * Math.PI / L.period + L.phase) : 0);
+  // Klappziele statt Gong: die aktive Platte L.sub bestimmt, wo die Zielmitte liegt
+  const RACK_X = [-2.2, 0, 2.2];
+  function placeRack() {
+    target.visible = !L.rack; L.off = 0;
+    if (!L.rack) { rack.hide(); return; }
+    rack.place(RACK_X, () => 0, -L.dist, TARGET_R, TARGET_H); nextPlate();
+  }
+  function nextPlate() { L.off = RACK_X[L.sub]; target.position.x = targetXAt(S.gameTime); }
 
   function setupLevel(n) {
     const p = levelParams(n);
-    L.n = n; L.dist = p.dist; L.windMax = p.wind; L.amp = p.amp; L.note = p.note;
+    L.n = n; L.dist = p.dist; L.windMax = p.wind; L.amp = p.amp; L.note = p.note; L.rack = !!p.rack; L.sub = 0;
     L.w0 = p.wind ? p.wind * weather().windF * (0.6 + 0.4 * Math.random()) * (Math.random() < 0.5 ? -1 : 1) : 0;
     L.gust = p.wind >= 6 || (p.wind > 0 && !!weather().gusty); L.phase = Math.random() * 6.28;
     S.level = n; S.maxDist = Math.max(S.maxDist, L.dist);
@@ -1187,12 +1293,13 @@ function startClassic() {
     sockFar.position.set(7, 0, z + 0.5);
     $('hDist').textContent = L.dist + ' m';
     $('hLvl').textContent = n;
+    placeRack();
     if (MODE.intro) showLesson(lessonText(BASE === 'zenSniperBest' ? 1 : 2, n, L)); else toast(n === 1 ? 'Ziel auf 100 m · einfach draufhalten' : p.note);
   }
 
   function newGame() {
     S.yaw = S.pitch = aim.yaw = aim.pitch = 0; S.scoped = false; S.zi = 1;
-    S.ammo = MAG; S.score = 0; S.hits = 0; S.shots = 0; S.maxDist = 0; S.timeLeft = MODE.time || 0; S.rank = -1; S.spot = false;
+    S.ammo = MAG; S.score = 0; S.hits = 0; S.shots = 0; S.maxDist = 0; S.timeLeft = MODE.time || 0; S.rank = -1; S.spot = false; S.log = [];
     S.breath = 1; S.exhausted = false; S.recoil = 0; S.shot = null; S.camMode = 'player'; S.busy = false; S.timeScale = 1;
     timers.length = 0; tracer.visible = false; trail.visible = false;
     setupLevel(1);
@@ -1264,6 +1371,7 @@ function startClassic() {
   function impact(sh) {
     const r = sh.res, d = L.dist, inCam = S.camMode === 'bullet';
     tracer.visible = false;
+    if (r.off) S.log.push({ dx: r.off.dx, dy: r.off.dy, d, R: HIT_R(), hit: r.type === 'hit', bull: !!r.bull });   // fürs Schussbild
     if (r.type === 'hit') {
       const pts = Math.round(d * (r.bull ? 2 : 1));
       S.score += pts; S.hits++;
@@ -1273,6 +1381,7 @@ function startClassic() {
       S.busy = true; S.swingT = S.playTime; S.flash = 1;
       const m = impactMark('splash', 0.16); m.rotation.z = Math.random() * 6.28;
       m.position.set(r.off.dx, TARGET_H + r.off.dy - PIVOT_Y, 0.04); swing.add(m); marks.push(m);
+      if (L.rack) { swing.remove(m); rack.hit(L.sub, r.off.dx, r.off.dy, S.playTime, m); }   // die Marke fällt mit der Platte
       puff(r.pos, 0xb9b4aa, 5, inCam ? 0.03 : 0.025 + d * 0.0003, 2.5); fx.sparks(r.pos, inCam ? 0.03 : 0.025 + d * 0.0003);
       S.swingTwist = clamp(r.off.dx / 0.6, -1, 1);
       sfx.pling(inCam ? 0 : d / SOUND_SPEED, r.bull, inCam ? 0 : d);
@@ -1280,7 +1389,7 @@ function startClassic() {
       if (S.score > best.score) best.score = S.score;
       if (d > best.dist) best.dist = d;
       saveBest();
-      later(Math.max(1.5, (inCam ? 0 : d / SOUND_SPEED) + 1.0), () => { S.busy = false; trail.visible = false; if (MODE.intro && S.level >= 4) { sfx.chime(); gameOver(); return; } setupLevel(S.level + 1); sfx.chime(); updateHud(true); });
+      later(Math.max(1.5, (inCam ? 0 : d / SOUND_SPEED) + 1.0), () => { S.busy = false; trail.visible = false; if (MODE.intro && S.level >= 4) { sfx.chime(); gameOver(); return; } if (L.rack && L.sub < 2) { L.sub++; nextPlate(); toast('Nächste Platte'); updateHud(true); return; } setupLevel(S.level + 1); sfx.chime(); updateHud(true); });
     } else {
       let txt;
       if (r.type === 'ground' || r.type === 'berm') {
@@ -1381,7 +1490,7 @@ function startClassic() {
       const rec = S.score > 0 && S.score >= best.score;
       p.innerHTML = '<h1>' + (MODE.time && S.timeLeft <= 0 ? 'Zeit abgelaufen' : 'Serie beendet') + '</h1><p class="sub">' + (rec ? 'Neuer Rekord.' : 'Ausatmen. Nochmal.') + '</p>' +
         '<div class="stats"><div><div class="lbl">Punkte</div><div class="val">' + S.score + '</div></div><div><div class="lbl">Treffer</div><div class="val">' + S.hits + ' / ' + S.shots + '</div></div><div><div class="lbl">Weitestes Ziel</div><div class="val">' + (S.hits ? S.maxDist + ' m' : '–') + '</div></div></div>' +
-        boardHtml(BASE, S.rank, 10) +
+        shotChart(S.log) + boardHtml(BASE, S.rank, 10) +
         '<div class="go">' + TAP + ' für eine neue Serie</div>';
     }
     $('overlay').style.display = 'flex'; overlayAt = performance.now();
@@ -1493,13 +1602,14 @@ function startClassic() {
     const st = S.playTime - S.swingT;
     swing.rotation.x = st < 5 ? -0.42 * Math.exp(-1.2 * st) * Math.sin(8 * st) : 0;
     swing.rotation.y = st < 5 ? -0.5 * (S.swingTwist || 0) * Math.exp(-1.5 * st) * Math.sin(5.5 * st) : 0;   // seitlich getroffen dreht sich die Scheibe
+    rack.update(S.playTime);
     S.flash = Math.max(0, S.flash - dt * 3); faceMat.emissiveIntensity = S.flash * 0.2;
 
     // Windsäcke
     const w = windAt(S.gameTime), aw = Math.abs(w);
     for (const g of [sockNear, sockFar]) g.userData.update(w, t);
     if (windGain && ac) windGain.gain.setTargetAtTime(0.012 + 0.011 * aw, ac.currentTime, 0.6);
-    if (ac && !MOOD.rain && ac.currentTime > nextBird) { if (nextBird) sfx.bird(); nextBird = ac.currentTime + 3 + Math.random() * 9; }   // ab und zu ein Vogel
+    if (ac && !MOOD.rain && !MOOD.snow && ac.currentTime > nextBird) { if (nextBird) sfx.bird(); nextBird = ac.currentTime + 3 + Math.random() * 9; }   // ab und zu ein Vogel
 
     // Kugel
     const sh = S.shot;
@@ -1580,9 +1690,10 @@ function startClassic() {
 // Realistische Grafik: Himmel als Foto, Texturen und Modelle aus frei lizenzierten Poly-Haven-Assets
 // (assets/real/, aufbereitet von blender/realistic.py). Bis ein Asset geladen ist oder falls es fehlt,
 // steht an seiner Stelle eine einfache Form.
-function startValley() {
+function startValley(site) {
   // ---------------------------------------------------------------- Konstanten
-  const GAME_NAME = 'Zen Sniper · Version 2';
+  const WINTER = site === 'winter';                 // Version 3: verschneites Nachbartal mit zugefrorenem See
+  const GAME_NAME = 'Zen Sniper · Version ' + (WINTER ? 3 : 2);
   const G = 9.81;                                   // Schwerkraft
   const ZERO = 100;                                 // Gewehr ist auf 100 m eingeschossen
   const V0 = Math.sqrt(G * 50000);                  // ~700 m/s  -> 1 Strich Fall je 100 m über 100 m
@@ -1607,16 +1718,17 @@ function startValley() {
   const srand = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
   // Geländehöhe: Schützenhügel, flache Bahn, See, bewaldete Hänge, Berge
-  const LAKE = { x: 185, z: -640, y: -2.2 };
+  const LAKE = WINTER ? { x: -215, z: -860, y: -2.2 } : { x: 185, z: -640, y: -2.2 };
+  const SH = WINTER ? 57.3 : 0;                      // verschiebt Hänge und Berge: ein anderes Tal
   function heightAt(x, z) {
     const ax = Math.abs(x);
     let h = 11 * (1 - sst(6, 78, Math.hypot(x, z / 0.85)));
     h += (fbm(x / 95 + 31.7, z / 95 - 12.3) - 0.5) * 6 * sst(11, 95, ax);
     const dl = Math.hypot(x - LAKE.x, z - LAKE.z); h -= 7.5 * Math.exp(-dl * dl / 11000);
-    h += sst(230, 1150, ax) * (45 + 120 * fbm(x / 420 + 5.5, z / 420 + 9.1));
+    h += sst(230, 1150, ax) * (45 + 120 * fbm(x / 420 + 5.5 + SH, z / 420 + 9.1));
     h += sst(60, 700, z) * 70;
     const m = sst(2100, 5200, Math.max(ax * 1.55, -z, z * 2.2));
-    if (m > 0) { const f = fbm(x / 1300 + 11.1, z / 1300 - 4.2), ridge = 1 - Math.abs(2 * f - 1); h += m * (170 + 1300 * ridge * ridge + 190 * fbm(x / 350, z / 350)
+    if (m > 0) { const f = fbm(x / 1300 + 11.1 + SH, z / 1300 - 4.2), ridge = 1 - Math.abs(2 * f - 1); h += m * (170 + 1300 * ridge * ridge + 190 * fbm(x / 350, z / 350)
       + 70 * (fbm(x / 110 + 3.1, z / 110 + 8.2) - 0.5) + 28 * (fbm(x / 41 + 6.6, z / 41 + 1.9) - 0.5)); }   // dazu feinere Zacken, nur in den Bergen
     return h;
   }
@@ -1659,7 +1771,7 @@ function startValley() {
   const { dir: SUN_DIR, turn: SKY_TURN } = moodSun(29);                 // am klaren Tag vorne rechts, so hoch wie im Himmelsfoto
   scene.add(new THREE.HemisphereLight(MOOD.skyC, MOOD.groundC, MOOD.hemiI));
   const sun = new THREE.DirectionalLight(MOOD.sun, MOOD.sunI);
-  const rain = MOOD.rain ? makeRain(scene) : null;
+  const rain = MOOD.rain || MOOD.snow ? makeRain(scene, MOOD.snow) : null;
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
   { const sc = sun.shadow.camera; sc.left = -20; sc.right = 20; sc.top = 20; sc.bottom = -20; sc.near = 1; sc.far = 500; }
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.08;
@@ -1695,17 +1807,27 @@ function startValley() {
   {
     const C = k => new THREE.Color(k);
     const M1 = C('#55702f'), M2 = C('#7f853d'), FOREST = C('#3b5829'), ROCK = C('#77726f'), SNOW = C('#fbf6ee'), SAND = C('#a39870');
+    const SNOW1 = C('#eef2f6'), SNOW2 = C('#dde6f0'), WOOD = C('#8b978d'), ICE = C('#cddbe5');
     scene.add(polarTerrain(12500, 300, heightAt, (x, z, h, slope, tc) => {
       const n1 = fbm(x / 70 + 1.3, z / 70 + 7.7), n2 = fbm(x / 19 + 4.4, z / 19 + 2.2);
-      tc.copy(M1).lerp(M2, sst(0.3, 0.72, n1) * 0.9);
-      tc.lerp(FOREST, sst(18, 110, h) * 0.8);
-      tc.lerp(ROCK, Math.max(sst(330, 520, h + n2 * 120), h > 80 ? sst(0.55, 1.0, slope) : 0));
-      tc.lerp(SNOW, sst(900, 1080, h + n2 * 180 - slope * 70));
-      tc.lerp(SAND, sst(-1.0, -2.6, h));
+      if (WINTER) {                                     // Schnee überall, nur steile Felsen bleiben frei
+        tc.copy(SNOW1).lerp(SNOW2, sst(0.3, 0.72, n1));
+        tc.lerp(WOOD, sst(18, 110, h) * 0.3);
+        tc.lerp(ROCK, Math.max(sst(330, 520, h + n2 * 120) * 0.45, h > 80 ? sst(0.6, 1.0, slope) : 0));
+        tc.lerp(SNOW, sst(900, 1080, h + n2 * 180 - slope * 70));
+        tc.lerp(ICE, sst(-1.0, -2.6, h));
+      } else {
+        tc.copy(M1).lerp(M2, sst(0.3, 0.72, n1) * 0.9);
+        tc.lerp(FOREST, sst(18, 110, h) * 0.8);
+        tc.lerp(ROCK, Math.max(sst(330, 520, h + n2 * 120), h > 80 ? sst(0.55, 1.0, slope) : 0));
+        tc.lerp(SNOW, sst(900, 1080, h + n2 * 180 - slope * 70));
+        tc.lerp(SAND, sst(-1.0, -2.6, h));
+      }
       tc.multiplyScalar(0.9 + n2 * 0.2);
     }));
 
     var water = makeWater(170); water.position.set(LAKE.x, LAKE.y, LAKE.z); scene.add(water);
+    if (WINTER) { water.material.color.set('#dbe6ec'); water.material.roughness = 0.42; water.material.normalScale.setScalar(0.04); water.userData.update = () => {}; }   // zugefroren
   }
 
   // Geometrien zusammenfügen (für Tannen aus mehreren Kegeln)
@@ -1735,7 +1857,7 @@ function startValley() {
     }
     const pines = new THREE.InstancedMesh(pineG, lam('#ffffff'), list.length), trunks = new THREE.InstancedMesh(trunkG, lam('#6a4a2f'), list.length);
     const nearList = list.filter(t => Math.hypot(t.x, t.z) < 1100);
-    const blobs = new THREE.InstancedMesh(shadowG, new THREE.MeshBasicMaterial({ color: '#16260f', transparent: true, opacity: 0.32, depthWrite: false }), nearList.length);
+    const blobs = new THREE.InstancedMesh(shadowG, new THREE.MeshBasicMaterial({ color: WINTER ? '#44506a' : '#16260f', transparent: true, opacity: 0.32, depthWrite: false }), nearList.length);
     list.forEach((t, i) => {
       dummy.position.set(t.x, t.h + 0.9, t.z); dummy.scale.set(t.r, t.s, t.r); dummy.rotation.set(0, srand() * 6.28, 0); dummy.updateMatrix(); pines.setMatrixAt(i, dummy.matrix);
       tc.setHSL(0.25 + srand() * 0.09, 0.42 + srand() * 0.16, 0.2 + srand() * 0.11); pines.setColorAt(i, tc);
@@ -1776,7 +1898,7 @@ function startValley() {
       grass.setMatrixAt(i, dummy.matrix); tc.setHSL(0.19 + srand() * 0.1, 0.5 + srand() * 0.2, 0.3 + srand() * 0.16); grass.setColorAt(i, tc);
     }
     grass.frustumCulled = false; scene.add(grass);
-    grass.visible = false; loadGrass(scene, [grass], (p, sc) => {
+    grass.visible = false; if (!WINTER) loadGrass(scene, [grass], (p, sc) => {   // unter dem Schnee steht kein Gras
       p.y += 0.03; sc.setScalar(0.5 + sc.y * 1.5);
       if (Math.abs(p.x) < 8 && p.z > -60) sc.multiplyScalar(0.45);            // kurz gehalten in der Schusslinie, sonst steht es im Zielfernrohr vor dem Ziel
     });
@@ -1973,10 +2095,12 @@ function startValley() {
   };
   const L = { n: 1, dist: 100, R: 0.3, x0: 0, y0: 0, ty: TARGET_H, windMax: 0, w0: 0, gust: false, amp: 0, period: 6, phase: 0, note: '' };
   let best = { score: 0, dist: 0 };
-  const BASE = 'zenSniperBest2';                              // Schlüssel für Rekord und Bestenliste dieser Version
+  const BASE = WINTER ? 'zenSniperBest3' : 'zenSniperBest2';                           // Schlüssel für Rekord und Bestenliste dieser Version
   { const b = store.get(bestKey(BASE)); if (b && typeof b.score === 'number') best = b; seedBoard(BASE, best); }
   const saveBest = () => { if (!MODE.intro) store.set(bestKey(BASE), best); };
+  const HIT_R = () => L.R;
 
+  const rack = makePlateRack(scene);
   const timers = [];
   const later = (delay, fn) => timers.push({ t: S.playTime + delay, fn });
 
@@ -1993,14 +2117,24 @@ function startValley() {
       else if (type === 'M') { amp = amp ? amp + 0.5 : 1; note = amp === 1 ? 'Neu: bewegtes Ziel' : 'Ziel fährt weiter aus'; }
       else { shrink *= 0.9; note = 'Kleineres Ziel'; }
     }
-    return { dist, wind, amp, shrink, note };
+    const rack = n >= 4 && n % 4 === 0;                // jede vierte Stufe: drei Klappziele, die still stehen
+    if (rack) { amp = 0; note = 'Drei Klappziele · von links nach rechts'; }
+    return { dist, wind, amp, shrink, note, rack };
   }
   const windAt = t => L.w0 * (L.gust ? 1 + 0.22 * Math.sin(t * 0.45 + L.phase) + 0.1 * Math.sin(t * 1.17) : 1);
   const targetXAt = t => L.x0 + (L.amp ? L.amp * Math.sin(t * 2 * Math.PI / L.period + L.phase) : 0);
+  // Klappziele statt Gong: die aktive Platte L.sub bestimmt, wo die Zielmitte liegt
+  function placeRack() {
+    target.visible = !L.rack;
+    if (!L.rack) { rack.hide(); return; }
+    const gap = 2.6 * L.R + 0.6; L.rackX = [-gap, 0, gap].map(o => SLOT_X[L.dist / 100 - 1] + o);
+    rack.place(L.rackX, x => heightAt(x, -L.dist), -L.dist, L.R, TARGET_H); nextPlate();
+  }
+  function nextPlate() { L.x0 = L.rackX[L.sub]; L.y0 = heightAt(L.x0, -L.dist); L.ty = L.y0 + TARGET_H; target.position.set(L.x0, L.y0, -L.dist); }
 
   function setupLevel(n) {
     const p = levelParams(n), slot = p.dist / 100 - 1;
-    L.n = n; L.dist = p.dist; L.windMax = p.wind; L.amp = p.amp; L.note = p.note;
+    L.n = n; L.dist = p.dist; L.windMax = p.wind; L.amp = p.amp; L.note = p.note; L.rack = !!p.rack; L.sub = 0;
     L.R = targetR(p.dist) * p.shrink; L.x0 = SLOT_X[slot]; L.y0 = heightAt(L.x0, -p.dist); L.ty = L.y0 + TARGET_H;
     L.w0 = p.wind ? p.wind * weather().windF * (0.6 + 0.4 * Math.random()) * (Math.random() < 0.5 ? -1 : 1) : 0;
     L.gust = p.wind >= 6 || (p.wind > 0 && !!weather().gusty); L.phase = Math.random() * 6.28;
@@ -2018,6 +2152,7 @@ function startValley() {
     moodFog(scene.fog, 600, 13000, L.dist);
     $('hDist').textContent = L.dist + ' m';
     $('hLvl').textContent = n;
+    placeRack();
     if (MODE.intro) showLesson(lessonText(BASE === 'zenSniperBest' ? 1 : 2, n, L)); else toast(n === 1 ? 'Ziel auf 100 m · einfach draufhalten' : p.note);
   }
 
@@ -2029,7 +2164,7 @@ function startValley() {
 
   function newGame() {
     S.scoped = false; S.zi = 1; S.zoomCur = ZOOMS[1]; S.elev = 0; S.wdg = 0;
-    S.ammo = MAG; S.score = 0; S.hits = 0; S.shots = 0; S.maxDist = 0; S.timeLeft = MODE.time || 0; S.rank = -1; S.spot = false;
+    S.ammo = MAG; S.score = 0; S.hits = 0; S.shots = 0; S.maxDist = 0; S.timeLeft = MODE.time || 0; S.rank = -1; S.spot = false; S.log = [];
     S.breath = 1; S.exhausted = false; S.recoil = 0; S.shot = null; S.camMode = 'player'; S.busy = false; S.timeScale = 1;
     timers.length = 0; tracer.visible = false; trail.visible = false;
     setupLevel(1); aimAtTarget();
@@ -2103,6 +2238,7 @@ function startValley() {
   function impact(sh) {
     const r = sh.res, d = L.dist, inCam = S.camMode === 'bullet';
     tracer.visible = false;
+    if (r.off) S.log.push({ dx: r.off.dx, dy: r.off.dy, d, R: HIT_R(), hit: r.type === 'hit', bull: !!r.bull });   // fürs Schussbild
     if (r.type === 'hit') {
       const pts = Math.round(d * (r.bull ? 2 : 1));
       S.score += pts; S.hits++;
@@ -2112,6 +2248,7 @@ function startValley() {
       S.busy = true; S.swingT = S.playTime; S.flash = 1;
       const m = impactMark('splash', Math.max(0.1, L.R * 0.24)); m.rotation.z = Math.random() * 6.28;
       m.position.set(r.off.dx, TARGET_H - PIVOT_Y + r.off.dy, 0.03 * L.R / 0.6 + 0.012); swing.add(m); marks.push(m);
+      if (L.rack) { swing.remove(m); rack.hit(L.sub, r.off.dx, r.off.dy, S.playTime, m); }   // die Marke fällt mit der Platte
       puff(r.pos, 0xb9b4aa, 5, inCam ? 0.03 : 0.025 + d * 0.0003, 2.5); fx.sparks(r.pos, inCam ? 0.03 : 0.025 + d * 0.0003);
       S.swingTwist = clamp(r.off.dx / L.R, -1, 1);
       sfx.pling(inCam ? 0 : d / SOUND_SPEED, r.bull, inCam ? 0 : d);
@@ -2119,7 +2256,7 @@ function startValley() {
       if (S.score > best.score) best.score = S.score;
       if (d > best.dist) best.dist = d;
       saveBest();
-      later(Math.max(1.5, (inCam ? 0 : d / SOUND_SPEED) + 1.0), () => { S.busy = false; trail.visible = false; if (MODE.intro && S.level >= 4) { sfx.chime(); gameOver(); return; } setupLevel(S.level + 1); sfx.chime(); updateHud(true); });
+      later(Math.max(1.5, (inCam ? 0 : d / SOUND_SPEED) + 1.0), () => { S.busy = false; trail.visible = false; if (MODE.intro && S.level >= 4) { sfx.chime(); gameOver(); return; } if (L.rack && L.sub < 2) { L.sub++; nextPlate(); toast('Nächste Platte'); updateHud(true); return; } setupLevel(S.level + 1); sfx.chime(); updateHud(true); });
     } else {
       let txt;
       if (r.type === 'ground') { puff(r.pos, 0x9a8a68, 12, 0.08 + d * 0.0008, 1.5 + d * 0.003); sfx.thud(d / SOUND_SPEED, d); }
@@ -2224,7 +2361,7 @@ function startValley() {
       const rec = S.score > 0 && S.score >= best.score;
       p.innerHTML = '<h1>' + (MODE.time && S.timeLeft <= 0 ? 'Zeit abgelaufen' : 'Serie beendet') + '</h1><p class="sub">' + (rec ? 'Neuer Rekord.' : 'Ausatmen. Nochmal.') + '</p>' +
         '<div class="stats"><div><div class="lbl">Punkte</div><div class="val">' + S.score + '</div></div><div><div class="lbl">Treffer</div><div class="val">' + S.hits + ' / ' + S.shots + '</div></div><div><div class="lbl">Weitestes Ziel</div><div class="val">' + (S.hits ? S.maxDist + ' m' : '–') + '</div></div></div>' +
-        boardHtml(BASE, S.rank, 10) +
+        shotChart(S.log) + boardHtml(BASE, S.rank, 10) +
         '<div class="go">' + TAP + ' für eine neue Serie</div>';
     }
     $('overlay').style.display = 'flex'; overlayAt = performance.now();
@@ -2366,6 +2503,7 @@ function startValley() {
     const st = S.playTime - S.swingT;
     swing.rotation.x = st < 5 ? -0.42 * Math.exp(-1.2 * st) * Math.sin(8 * st) : 0;
     swing.rotation.y = st < 5 ? -0.5 * (S.swingTwist || 0) * Math.exp(-1.5 * st) * Math.sin(5.5 * st) : 0;   // seitlich getroffen dreht sich die Scheibe
+    rack.update(S.playTime);
     S.flash = Math.max(0, S.flash - dt * 3); faceMat.emissiveIntensity = 0.06 + S.flash * 0.2;
 
     // Windsäcke, Wolken, Windrauschen
@@ -2373,7 +2511,7 @@ function startValley() {
     water.userData.update(t);
     for (const g of [sockNear, sockFar]) g.userData.update(w, t);
     if (windGain && ac) windGain.gain.setTargetAtTime(0.012 + 0.011 * aw, ac.currentTime, 0.6);
-    if (ac && !MOOD.rain && ac.currentTime > nextBird) { if (nextBird) sfx.bird(); nextBird = ac.currentTime + 3 + Math.random() * 9; }   // ab und zu ein Vogel
+    if (ac && !MOOD.rain && !MOOD.snow && ac.currentTime > nextBird) { if (nextBird) sfx.bird(); nextBird = ac.currentTime + 3 + Math.random() * 9; }   // ab und zu ein Vogel
 
     // Kugel
     const sh = S.shot;
@@ -2474,15 +2612,16 @@ function startValley() {
   el('panel').innerHTML = '<h1>Zen Sniper</h1><p class="sub">Welche Version möchtest du spielen?</p><div class="choices">' +
     '<div class="choice" data-v="1"><h3>Version 1</h3><div class="name">Schiessstand</div><p>Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor. Lädt rund 5 MB.</p><p class="rec" id="rec1"></p></div>' +
     '<div class="choice" data-v="2"><h3>Version 2</h3><div class="name">Bergtal</div><p>Tal mit Bergen und See in realistischer Grafik. Kugelfall wie bei einem echten Gewehr, Ziele bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. Lädt rund 6 MB.</p><p class="rec" id="rec2"></p></div>' +
-    '</div><p class="hint"><span class="key">Auch mit den Tasten 1 und 2. </span>Wechseln kannst du später über «Version wechseln».</p>' +
+    '<div class="choice" data-v="3"><h3>Version 3</h3><div class="name">Wintertal</div><p>Verschneites Nachbartal mit zugefrorenem See. Gewehr und Regeln wie im Bergtal, aber die Kälte lässt die Kugel stärker fallen und der Wind ist stärker. Lädt rund 5 MB.</p><p class="rec" id="rec3"></p></div>' +
+    '</div><p class="hint"><span class="key">Auch mit den Tasten 1, 2 und 3. </span>Wechseln kannst du später über «Version wechseln».</p>' +
     '<p class="hint">Modus: <span id="mode"></span><span class="key"> (Taste S)</span> · Name für die Bestenliste: <span id="player"></span><span class="key"> (Taste N)</span></p>' +
     '<p class="hint">Wetter: <span id="mood"></span><span class="key"> (Taste W)</span>. Ändert Licht und Sicht, bei Abend, Regen und Nebel auch Wind und Kugelfall.</p>' +
     '<p class="hint">Grafik: <span id="quality"></span><span class="key"> (Taste G)</span>. «Niedrig» für schwächere Rechner: keine Schatten, weniger Gras.</p>';
   // Spielmodus und Name: der Rekord auf den Karten gehört zum gewählten Modus
   const modeKeys = Object.keys(MODES);
-  { const k = store.get('zenSniperMode'); if (modeKeys.includes(k)) MODE_KEY = k; else if (!store.get('zenSniperBest') && !store.get('zenSniperBest2')) MODE_KEY = 'intro';   // wer neu ist, beginnt mit der Einführung
+  { const k = store.get('zenSniperMode'); if (modeKeys.includes(k)) MODE_KEY = k; else if (!store.get('zenSniperBest') && !store.get('zenSniperBest2') && !store.get('zenSniperBest3')) MODE_KEY = 'intro';   // wer neu ist, beginnt mit der Einführung
     const n = store.get('zenSniperName'); if (typeof n === 'string') PLAYER = n; }
-  const showMode = () => { MODE = MODES[MODE_KEY]; el('mode').textContent = MODE.label; el('rec1').textContent = record('zenSniperBest'); el('rec2').textContent = record('zenSniperBest2'); };
+  const showMode = () => { MODE = MODES[MODE_KEY]; el('mode').textContent = MODE.label; el('rec1').textContent = record('zenSniperBest'); el('rec2').textContent = record('zenSniperBest2'); el('rec3').textContent = record('zenSniperBest3'); };
   const nextMode = () => { MODE_KEY = modeKeys[(modeKeys.indexOf(MODE_KEY) + 1) % modeKeys.length]; store.set('zenSniperMode', MODE_KEY); showMode(); };
   const showPlayer = () => { el('player').textContent = PLAYER || 'keiner'; };
   const askPlayer = () => { const n = prompt('Name für die Bestenliste (leer = kein Name):', PLAYER); if (n === null) return; PLAYER = n.replace(/[<>&"']/g, '').trim().slice(0, 16); store.set('zenSniperName', PLAYER); showPlayer(); };
@@ -2509,14 +2648,15 @@ function startValley() {
     el('overlay').style.cursor = 'pointer';
     el('panel').innerHTML = '<h1>Zen Sniper</h1><p class="sub">Lädt …</p>';
     el('switch').style.display = 'block';
-    if (v === 1) startClassic(); else startValley();
+    if (v === 3) { MOOD = winterMood(MOOD); FIRS_FILE = 'firs_snow.webp'; }
+    if (v === 1) startClassic(); else startValley(v === 3 ? 'winter' : '');
   }
   el('panel').addEventListener('click', e => {
     if (started) return;
     e.stopPropagation();                               // der Klick soll nicht gleich das Spiel starten
     const c = e.target.closest('.choice'); if (c) start(+c.dataset.v);
   });
-  document.addEventListener('keydown', e => { if (started) return; if (e.key === '1' || e.key === '2') start(+e.key); else if (e.key === 'g' || e.key === 'G') toggleQuality(); else if (e.key === 'w' || e.key === 'W') nextMood(); else if (e.key === 's' || e.key === 'S') nextMode(); else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); askPlayer(); } });
+  document.addEventListener('keydown', e => { if (started) return; if (e.key === '1' || e.key === '2' || e.key === '3') start(+e.key); else if (e.key === 'g' || e.key === 'G') toggleQuality(); else if (e.key === 'w' || e.key === 'W') nextMood(); else if (e.key === 's' || e.key === 'S') nextMode(); else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); askPlayer(); } });
   el('switch').addEventListener('click', e => { e.stopPropagation(); location.reload(); });
 }
 </script>
