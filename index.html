@@ -128,6 +128,30 @@ function loadModel(name, use, shadow) {
 window.__zenLoaded = true;
 
 // ================================================================ Version 1 · Schiessstand
+// Gewehr auf der Auflage: Das Gewehr liegt mit dem Vorderschaft auf dem Sandsack und dreht sich beim Zielen
+// um diesen Punkt, wie ein echtes aufgelegtes Gewehr; der Sandsack bleibt stehen, der Kolben wandert mit.
+// Schwenkt der Schütze weit weg von der Bahn, hebt er das Gewehr ab und hält es frei vor dem Auge.
+//   heldPos, heldYaw  Lage des frei gehaltenen Gewehrs relativ zur Kamera
+//   restLocal         Auflagepunkt am Vorderschaft, in Koordinaten des Gewehrs
+//   restWorld         Oberseite des Sandsacks in der Szene
+// rest.on wird erst gesetzt, wenn das Modell des Schützenstands geladen ist; vorher gibt es keinen Sandsack.
+function makeRest(rifle, cam, heldPos, heldYaw, restLocal, restWorld) {
+  const qLocal = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), heldYaw);
+  const held = new THREE.Vector3(), onBag = new THREE.Vector3(), dir = new THREE.Vector3(), lane = new THREE.Vector3(0, 0, -1);
+  const rest = {
+    on: false,
+    update() {
+      rifle.quaternion.copy(cam.quaternion).multiply(qLocal);
+      held.copy(heldPos).applyQuaternion(cam.quaternion).add(cam.position);
+      if (!rest.on) { rifle.position.copy(held); return; }
+      onBag.copy(restLocal).applyQuaternion(rifle.quaternion).negate().add(restWorld);
+      const off = dir.set(0, 0, -1).applyQuaternion(cam.quaternion).angleTo(lane);
+      rifle.position.lerpVectors(onBag, held, THREE.MathUtils.smoothstep(off, 0.22, 0.42));
+    }
+  };
+  return rest;
+}
+
 // Werbeplakat für Cambiora (Währungsrechner-App des Autors), als Canvas gezeichnet, ohne Bilddatei
 function cambioraPoster(w, h) {
   const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 320;
@@ -309,11 +333,13 @@ function startClassic() {
 
   // Schiesstisch und Gewehr (nur ohne Zielfernrohr sichtbar)
   {
+    const stand = new THREE.Group(); scene.add(stand);
     const table = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.07, 1.1), lam('#8a6a45'));
-    table.position.set(0, 1.12, -0.75); scene.add(table);
+    table.position.set(0, 1.12, -0.75); stand.add(table);
     for (const sx of [-0.75, 0.75]) for (const sz of [-0.3, -1.2]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.12, 0.08), lam('#74583a')); leg.position.set(sx, 0.56, sz); scene.add(leg);
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.12, 0.08), lam('#74583a')); leg.position.set(sx, 0.56, sz); stand.add(leg);
     }
+    loadModel('stand_range', make => { stand.clear(); stand.add(make()); rest.on = true; });
   }
   const rifle = new THREE.Group();
   {
@@ -322,8 +348,11 @@ function startClassic() {
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.55), wood); body.position.set(0, -0.225, -0.6);
     const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.3, 10), dark); tube.rotation.x = Math.PI / 2; tube.position.set(0, -0.155, -0.62);
     rifle.add(barrel, body, tube);
-    cam.add(rifle);
+    scene.add(rifle);
     loadModel('rifle_smallbore', make => { const m = make(); m.position.z = -0.25; rifle.clear(); rifle.add(m); });   // Kleinkalibergewehr
+  }
+  const rest = makeRest(rifle, cam, new THREE.Vector3(0, 0, 0), 0, new THREE.Vector3(0, -0.25, -0.88), new THREE.Vector3(0, EYE - 0.253, -0.88));
+  {
   }
 
   // ---------------------------------------------------------------- Ziel, Wall, Windsäcke
@@ -810,6 +839,7 @@ function startClassic() {
     const fovT = S.scoped ? fovForZoom(ZOOMS[S.zi]) : BASE_FOV;
     if (Math.abs(cam.fov - fovT) > 0.002) { cam.fov += (fovT - cam.fov) * Math.min(1, dt * 16); if (Math.abs(cam.fov - fovT) < 0.01) cam.fov = fovT; cam.updateProjectionMatrix(); }
     cam.rotation.set(aim.pitch + S.recoil, aim.yaw, 0);
+    rest.update();
     rifle.visible = !S.scoped;
     $('scope').style.display = scopeOn ? 'block' : 'none';
     $('dot').style.display = !S.scoped && !inCam && S.state === 'playing' ? 'block' : 'none';
@@ -1062,7 +1092,9 @@ function startValley() {
   // Schützenstand auf dem Hügel und Gewehr (nur ohne Zielfernrohr sichtbar)
   {
     const y0 = heightAt(0, 0), wood = lam('#8a6a45'), wood2 = lam('#74583a');
-    for (let i = 0; i < 7; i++) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.12, 4.4), i % 2 ? wood : wood2); p.position.set(-2.1 + i * 0.7, y0 + 0.02, -0.4); scene.add(p); }
+    const stand = new THREE.Group(); stand.position.y = y0; scene.add(stand);
+    for (let i = 0; i < 7; i++) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.12, 4.4), i % 2 ? wood : wood2); p.position.set(-2.1 + i * 0.7, 0.02, -0.4); stand.add(p); }
+    loadModel('stand_valley', make => { const m = make(); m.traverse(o => { if (o.isMesh) o.receiveShadow = true; }); stand.clear(); stand.add(m); rest.on = true; }, true);
   }
   const rifle = new THREE.Group();
   {
@@ -1073,10 +1105,10 @@ function startValley() {
     cyl(0.012, 0.014, 0.85, -1.2, -0.19, dark);
     cyl(0.02, 0.02, 0.36, -0.55, -0.13, dark); cyl(0.03, 0.022, 0.12, -0.78, -0.13, dark); cyl(0.024, 0.026, 0.08, -0.35, -0.13, dark);
     const tur = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.035, 10), dark); tur.position.set(0, -0.1, -0.56); rifle.add(tur);
-    rifle.position.set(0.12, -0.07, 0); rifle.rotation.y = 0.05;
-    cam.add(rifle);
+    scene.add(rifle);
     loadModel('rifle', make => { rifle.clear(); rifle.add(make()); });
   }
+  const rest = makeRest(rifle, cam, new THREE.Vector3(0.12, -0.07, 0), 0.05, new THREE.Vector3(0, -0.252, -0.80), new THREE.Vector3(0.08, EYE_Y - 0.381, -0.81));   // etwas tiefer, weil der Blick ins Tal leicht nach unten geht
 
   // ---------------------------------------------------------------- Ziele, Schilder, Windsäcke
   function textTexture(text, w, h, bg, fg, font) {
@@ -1677,6 +1709,7 @@ function startValley() {
     camZ.fov = fovZ(S.zoomCur); camZ.updateProjectionMatrix();
     cam.rotation.set(aim.pitch + S.recoil, aim.yaw, 0);
     camZ.position.copy(cam.position); camZ.rotation.copy(cam.rotation);
+    rest.update();
     rifle.visible = !S.scoped && !inCam;
     $('scope').style.display = $('blur').style.display = scopeOn ? 'block' : 'none';
     $('dot').style.display = !S.scoped && !inCam && S.state === 'playing' ? 'block' : 'none';

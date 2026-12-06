@@ -2,7 +2,7 @@
 
 Ruhig atmen. Wind lesen. Ein Schuss.
 
-Zen Sniper ist ein ruhiges Weitschuss-Spiel für die Pause, gebaut nur mit HTML und [three.js](https://threejs.org/). Der ganze Code steckt in einer einzigen `index.html`, ohne Build-Schritt und ohne Bild- oder Tondateien. Gewehre, Ziele und Gestelle sind kleine 3D-Modelle aus [Blender](https://www.blender.org/).
+Zen Sniper ist ein ruhiges Weitschuss-Spiel für die Pause, gebaut nur mit HTML und [three.js](https://threejs.org/). Der ganze Code steckt in einer einzigen `index.html`, ohne Build-Schritt und ohne Bild- oder Tondateien. Gewehre, Ziele, Gestelle und Schützenstände sind kleine 3D-Modelle aus [Blender](https://www.blender.org/).
 
 **Spielen:** https://r-winkler.github.io/zen-sniper/
 

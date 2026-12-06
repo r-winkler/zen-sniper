@@ -75,6 +75,13 @@ class Builder:
         bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=r, location=Vector(p) + self.offset)
         return self._done(mat)
 
+    def blob(self, p, size, mat, subdivisions=2):
+        """Faceted lump, e.g. a sandbag: an icosphere squashed to size (x, y, z)."""
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=subdivisions, radius=0.5, location=Vector(p) + self.offset)
+        o = self._done(mat)
+        o.scale = size
+        return o
+
     def profile(self, points, half_width, mat, taper=None):
         """Side silhouette of (y, z) points extruded across X. taper(y) scales the width along the length."""
         me = bpy.data.meshes.new("Profile")
