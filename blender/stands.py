@@ -1,11 +1,12 @@
-# Builds the shooting stands and exports them for the game.
+# Builds the shooting stands.
 #
 #   blender --background --python blender/stands.py
 #
-# Writes to assets/models/:
-#   stand_range.glb    bench with a sandbag on a concrete slab for version 1 (Schiessstand)
-#   stand_valley.glb   timber deck with a rifle rest for version 2 (Bergtal)
-# and blender/stands.blend. Running the script again overwrites all of them, including manual changes to the .blend.
+# Writes blender/stands.blend with two objects:
+#   StandRange    bench with a sandbag on a concrete slab for version 1 (Schiessstand)
+#   StandValley   timber deck with a rifle rest for version 2 (Bergtal)
+# Running the script again overwrites manual changes to the .blend.
+# blender/realistic.py reads the objects from the .blend and writes textured models to assets/real/.
 #
 # The shooter's eye is above the origin and looks along +Y; Z = 0 is the ground.
 # The game rests the forend of the rifle on top of the front sandbag and pivots the rifle around that point
@@ -15,7 +16,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import Builder, export, material, reset, save
+from common import Builder, material, reset, save
 
 reset()
 
@@ -97,5 +98,3 @@ for i in range(2):                                                              
 stand_valley = b.join("StandValley")
 
 save("stands.blend")
-export(stand_range, "stand_range.glb")
-export(stand_valley, "stand_valley.glb")

@@ -1,6 +1,9 @@
 # Shared helpers for the model scripts in this folder. Not run on its own.
 #
-# Axes in Blender: +X right, +Z up. The glTF export maps Blender -Y to three.js +Z,
+# The model scripts build plain shapes and save them as .blend files. blender/realistic.py reads those files,
+# adds textures and rounded edges and writes the models the game loads to assets/real/.
+#
+# Axes in Blender: +X right, +Z up. The glTF export in realistic.py maps Blender -Y to three.js +Z,
 # so a part that should face the shooter faces -Y here, and a barrel points along +Y.
 # Units are metres.
 
@@ -129,17 +132,6 @@ class Builder:
         for p in o.data.polygons:
             p.use_smooth = False
         return o
-
-
-def export(obj, glb_name):
-    """Writes one object to assets/models/<glb_name>."""
-    bpy.ops.object.select_all(action='DESELECT')
-    obj.select_set(True)
-    bpy.context.view_layer.objects.active = obj
-    os.makedirs(os.path.join(ROOT, "assets", "models"), exist_ok=True)
-    bpy.ops.export_scene.gltf(filepath=os.path.join(ROOT, "assets", "models", glb_name), export_format='GLB',
-                              use_selection=True, export_apply=True, export_yup=True)
-    print(glb_name, "faces:", len(obj.data.polygons))
 
 
 def save(blend_name):

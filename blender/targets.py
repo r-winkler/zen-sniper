@@ -1,12 +1,13 @@
-# Builds the target stands and the gong plate and exports them for the game.
+# Builds the target stands and the gong plate.
 #
 #   blender --background --python blender/targets.py
 #
-# Writes to assets/models/:
-#   frame_steel.glb   welded A-frame stand for version 1 (Schiessstand)
-#   frame_wood.glb    timber stand for version 2 (Bergtal), posts reach 0.6 m into the sloping ground
-#   gong.glb          steel plate with radius 1, the game scales it to the target size
-# and blender/targets.blend. Running the script again overwrites all of them, including manual changes to the .blend.
+# Writes blender/targets.blend with three objects:
+#   FrameSteel   welded A-frame stand for version 1 (Schiessstand)
+#   FrameWood    timber stand for version 2 (Bergtal), posts reach 0.6 m into the sloping ground
+#   Gong         steel plate with radius 1, the game scales it to the target size
+# Running the script again overwrites manual changes to the .blend.
+# blender/realistic.py reads the objects from the .blend and writes textured models to assets/real/.
 #
 # Each model stands on the origin, centred in X, and faces the shooter along -Y.
 # The game hangs the gong from the top bar at height PIVOT; chains, ring face and hit marks stay in code.
@@ -16,7 +17,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import Builder, export, material, reset, save
+from common import Builder, material, reset, save
 
 reset()
 PIVOT = 2.6
@@ -74,6 +75,3 @@ for x in (-0.55, 0.55):                                                         
 gong = b.join("Gong")
 
 save("targets.blend")
-export(frame_steel, "frame_steel.glb")
-export(frame_wood, "frame_wood.glb")
-export(gong, "gong.glb")

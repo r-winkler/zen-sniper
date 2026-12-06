@@ -47,8 +47,8 @@
   #panel .stats { display: flex; gap: 28px; margin: 4px 0 6px; }
   #panel .stats .val { font-size: 30px; }
   #panel .go { margin-top: 22px; font-size: 13px; letter-spacing: .22em; text-transform: uppercase; color: #f0d9a0; }
-  .choices { display: flex; gap: 14px; margin-top: 6px; }
-  .choice { flex: 1; padding: 16px 18px; border: 1px solid rgba(244,239,228,.22); border-radius: 10px; cursor: pointer; transition: background .15s, border-color .15s; }
+  .choices { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; }
+  .choice { flex: 1 1 150px; padding: 16px 18px; border: 1px solid rgba(244,239,228,.22); border-radius: 10px; cursor: pointer; transition: background .15s, border-color .15s; }
   .choice:hover { background: rgba(240,217,160,.1); border-color: #f0d9a0; }
   .choice h3 { margin: 0 0 2px; font-size: 12px; font-weight: 500; letter-spacing: .18em; text-transform: uppercase; color: #f0d9a0; }
   .choice .name { font-size: 24px; font-weight: 300; margin-bottom: 8px; }
@@ -120,16 +120,112 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 // bleiben die einfachen Formen stehen. make() liefert jeweils eine eigene Kopie des Modells.
 const gltfLoader = new GLTFLoader();
 function loadModel(name, use, shadow) {
-  gltfLoader.load('assets/models/' + name + '.glb', g => {
+  gltfLoader.load('assets/real/' + name + '.glb', g => {
     if (shadow) g.scene.traverse(o => { if (o.isMesh) o.castShadow = true; });
     use(() => g.scene.clone());
   }, undefined, () => {});
 }
 window.__zenLoaded = true;
 
-// ================================================================ Version 1 · Schiessstand
-// Bäume und Felsen: Das Spiel verteilt zuerst einfache Kegel und Brocken als Instanzen. Sobald nature.glb geladen
-// ist, werden sie durch die Varianten aus Blender ersetzt; Platz, Grösse, Drehung und Farbton jeder Instanz bleiben.
+// ================================================================ Gemeinsames für die realistische Landschaft
+const sst = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+const hash = (i, j) => { let n = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; n = Math.imul(n ^ n >>> 13, 1274126177); return ((n ^ n >>> 16) >>> 0) / 4294967296; };
+function vnoise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+const fbm = (x, y) => vnoise(x, y) * 0.55 + vnoise(x * 2.1 + 7.3, y * 2.1 + 3.1) * 0.3 + vnoise(x * 4.3 + 13.7, y * 4.3 + 17.9) * 0.15;
+
+// Himmelsfoto (Rundumbild) statt Farbverlauf auf der Himmelskugel sky. Gespiegelt aufgetragen, weil man die Kugel von
+// innen sieht, und um turn Grad gedreht, damit die Sonne im Foto dort steht, wo das Sonnenlicht herkommt.
+// Dasselbe Foto beleuchtet die Szene und spiegelt sich in den realistischen Materialien.
+function photoSky(renderer, scene, sky, turn) {
+  new THREE.TextureLoader().load('assets/real/sky.jpg', tex => {
+    tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = THREE.RepeatWrapping; tex.repeat.x = -1;
+    sky.material = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false, toneMapped: false });
+    sky.rotation.y = THREE.MathUtils.degToRad(turn);
+    const env = tex.clone(); env.repeat.x = 1; env.mapping = THREE.EquirectangularReflectionMapping;
+    const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromEquirectangular(env).texture; pm.dispose();
+    scene.environmentRotation.y = THREE.MathUtils.degToRad(turn - 97);   // das Foto ist für 97 Grad ausgerichtet
+    scene.environmentIntensity = 0.55;
+  });
+}
+
+// Bodentextur (Gras mit Steinen) als Hell-Dunkel-Struktur über der Farbe des Materials. ground.jpg ist ein
+// Graustufenbild mit mittlerem Grau als Durchschnitt; GROUND_GAIN gleicht seine mittlere Helligkeit aus.
+const GROUND_GAIN = 4.53, FAR_GAIN = 4.28;
+let groundImage = null, groundFarImage = null;
+const loadImage = url => new Promise(ok => new THREE.TextureLoader().load(url, t => { t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; ok(t); }, undefined, () => {}));
+function detailMap(mat, repeatU, repeatV) {
+  groundImage = groundImage || loadImage('assets/real/ground.jpg');
+  groundImage.then(base => {
+    const t = base.clone(); t.repeat.set(repeatU, repeatV); t.needsUpdate = true;
+    mat.map = t; mat.color.multiplyScalar(GROUND_GAIN); mat.needsUpdate = true;
+  });
+  return mat;
+}
+
+// Gelände als Polarnetz um den Schützen: fein in der Nähe, grob in der Ferne. heightAt(x, z) liefert die Höhe,
+// colourAt(x, z, h, slope, farbe) setzt die Farbe eines Punkts. Nah liegt die Bodentextur darauf (eine Kachel = 15 m),
+// in der Ferne blendet sie aus, sonst sähe man das Kachelmuster; dort gibt eine zweite, grosse Textur
+// (eine Kachel = 240 m, Luftbild mit Steinflecken) Wiesen und Bergen Struktur.
+function polarTerrain(maxR, S, heightAt, colourAt) {
+  const rings = [0]; let r = 2.5; while (r < maxR) { rings.push(r); r = r * 1.05 + 0.6; }
+  const n = rings.length, pos = new Float32Array(n * S * 3), col = new Float32Array(n * S * 3), uv = new Float32Array(n * S * 2), idx = [], tc = new THREE.Color();
+  for (let i = 0; i < n; i++) for (let j = 0; j < S; j++) {
+    let rr = rings[i], th = j / S * Math.PI * 2;
+    if (i > 0) { th += (hash(i, j) - 0.5) * 0.6 * (Math.PI * 2 / S); rr += (hash(j + 71, i + 13) - 0.5) * 0.5 * (rings[i] - rings[i - 1]); }
+    const x = rr * Math.sin(th), z = -rr * Math.cos(th), h = heightAt(x, z), k = (i * S + j) * 3;
+    pos[k] = x; pos[k + 1] = h; pos[k + 2] = z; uv[k / 3 * 2] = x / 15; uv[k / 3 * 2 + 1] = z / 15;
+    const e = 6 + rr * 0.02, slope = Math.hypot(heightAt(x + e, z) - h, heightAt(x, z + e) - h) / e;
+    colourAt(x, z, h, slope, tc);
+    col[k] = tc.r; col[k + 1] = tc.g; col[k + 2] = tc.b;
+    if (i < n - 1) { const a = i * S + j, b = i * S + (j + 1) % S, c = a + S, d = b + S; idx.push(a, b, c, b, d, c); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  const mat = detailMap(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 1, 1);
+  const far = { map: { value: null }, on: { value: 0 } };
+  groundFarImage = groundFarImage || loadImage('assets/real/ground_far.jpg');
+  groundFarImage.then(t => { far.map.value = t; far.on.value = 1; });
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.farMap = far.map; sh.uniforms.farOn = far.on;
+    sh.fragmentShader = 'uniform sampler2D farMap; uniform float farOn;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#ifdef USE_MAP
+      float groundDist = length( vViewPosition );
+      vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+      sampledDiffuseColor.rgb = mix( sampledDiffuseColor.rgb, vec3( ${(1 / GROUND_GAIN).toFixed(4)} ), smoothstep( 25.0, 160.0, groundDist ) );
+      diffuseColor *= sampledDiffuseColor;
+      vec3 farColor = texture2D( farMap, vMapUv * 0.0625 ).rgb * ${FAR_GAIN.toFixed(2)};
+      diffuseColor.rgb *= mix( vec3( 1.0 ), farColor, farOn * smoothstep( 15.0, 120.0, groundDist ) );
+    #endif`);
+  };
+  const terrain = new THREE.Mesh(g, mat);
+  terrain.receiveShadow = true; terrain.frustumCulled = false;
+  return terrain;
+}
+
+// Ersetzt die Platzhalter-Bäume old durch Tannen: gekreuzte Flächen mit einem gerenderten Bild (drei Tannen nebeneinander
+// in firs.png). Das Bild ist schon weich beleuchtet; die Flächen nehmen kein Licht an, sonst wäre jede zweite dunkel.
+function loadFirs(scene, old, adjust) {
+  new THREE.TextureLoader().load('assets/real/firs.png', tex => {
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.35, side: THREE.DoubleSide, color: new THREE.Color().setScalar(2) });   // aufgehellt, das Bild ist dunkel gerendert
+    swapInstanced(scene, old, [0, 1, 2].map(v => new THREE.Mesh(crossedPlanes(v / 3, (v + 1) / 3, 1.25, 1.3), mat)), adjust);
+  });
+}
+// Ersetzt die Platzhalter old durch Grasbüschel, ebenfalls gekreuzte Bildflächen (vier Büschel nebeneinander in grass.png).
+function loadGrass(scene, old, adjust) {
+  new THREE.TextureLoader().load('assets/real/grass.png', tex => {
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.3, side: THREE.DoubleSide, color: new THREE.Color(2.1, 2.7, 1.5) });   // aufgehellt und zur Wiese hin eingefärbt
+    swapInstanced(scene, old, [0, 1, 2, 3].map(v => new THREE.Mesh(crossedPlanes(v / 4, (v + 1) / 4, 0.5, 1), mat)), adjust);
+  });
+}
+
+// Bäume, Felsen und Gras: Das Spiel verteilt zuerst einfache Kegel und Brocken als Instanzen. Sobald die Bilder und
+// Modelle geladen sind, werden sie durch deren Varianten ersetzt; Platz, Grösse, Drehung und Farbton jeder Instanz bleiben.
 //   old      die bisherigen InstancedMesh; die erste liefert Lage und Farbe, alle werden entfernt
 //   objects  die Varianten aus dem Modell, reihum verteilt
 //   adjust   passt Position und Grösse an, weil die Modelle auf dem Boden stehen und andere Masse haben
@@ -141,7 +237,8 @@ function swapInstanced(scene, old, objects, adjust) {
     obj.traverse(part => {
       if (!part.isMesh) return;
       const tint = part.material.name.startsWith('Tint');
-      const mesh = new THREE.InstancedMesh(part.geometry, new THREE.MeshLambertMaterial({ color: part.material.color, flatShading: true }), count);
+      const mat = part.material.map ? part.material : new THREE.MeshLambertMaterial({ color: part.material.color, flatShading: true });   // Modelle mit Bildtextur behalten ihr Material
+      const mesh = new THREE.InstancedMesh(part.geometry, mat, count);
       for (let i = v, k = 0; i < n; i += objects.length, k++) {
         src.getMatrixAt(i, m); m.decompose(p, q, sc); if (adjust) adjust(p, sc); m.compose(p, q, sc); mesh.setMatrixAt(k, m);
         if (tint && src.instanceColor) { src.getColorAt(i, c); mesh.setColorAt(k, c); }
@@ -150,6 +247,20 @@ function swapInstanced(scene, old, objects, adjust) {
     });
   });
   for (const o of old) scene.remove(o);
+}
+// Zwei senkrechte, gekreuzte Flächen für Pflanzenbilder: Ausschnitt u0 bis u1 des Bildes, halbe Breite und Höhe in Metern.
+function crossedPlanes(u0, u1, halfWidth, height) {
+  const pos = [], uv = [], nor = [], idx = [];
+  for (const a of [0, Math.PI / 2]) {
+    const cx = Math.cos(a) * halfWidth, cz = Math.sin(a) * halfWidth, o = pos.length / 3;
+    pos.push(-cx, 0, -cz, cx, 0, cz, cx, height, cz, -cx, height, -cz);
+    uv.push(u0, 0, u1, 0, u1, 1, u0, 1);
+    nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0); idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
+  return g;
 }
 const natureParts = (make, prefix) => make().children.filter(o => o.name.startsWith(prefix));
 
@@ -178,6 +289,103 @@ function makeRest(rifle, cam, heldPos, heldYaw, restLocal, restWorld) {
 }
 
 // Werbeplakat für Cambiora (Währungsrechner-App des Autors), als Canvas gezeichnet, ohne Bilddatei
+// Verwittertes Holz (assets/real/wood.jpg, Maserung entlang u). repeatU und repeatV: wie oft die Textur auf dem Teil liegt.
+let woodImage = null;
+function woodMaterial(repeatU, repeatV) {
+  const m = new THREE.MeshStandardMaterial({ color: '#7a6248', roughness: 0.9, metalness: 0 });   // Farbe gilt, bis die Textur da ist
+  woodImage = woodImage || new Promise(ok => new THREE.TextureLoader().load('assets/real/wood.jpg', ok, undefined, () => {}));
+  woodImage.then(base => {
+    const t = base.clone(); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeatU, repeatV); t.anisotropy = 4; t.needsUpdate = true;
+    m.map = t; m.color.set('#ffffff'); m.needsUpdate = true;
+  });
+  return m;
+}
+const galvanised = () => new THREE.MeshStandardMaterial({ color: '#aeb4b8', roughness: 0.5, metalness: 0.85 });   // verzinkter Stahl
+
+// Windsack an einem verzinkten Mast: Der Stoff hängt bei wenig Wind schlaff herunter und richtet sich mit dem Wind
+// Abschnitt für Abschnitt auf, bei fullWind (m/s) steht er waagrecht. update(Wind in m/s, Zeit in s) formt ihn neu.
+function makeWindsock(scale, fullWind) {
+  const g = new THREE.Group(), steel = galvanised();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 4.75, 14), steel); pole.position.y = 1.85; pole.castShadow = true; g.add(pole);
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.5, 14), new THREE.MeshStandardMaterial({ color: '#9b9891', roughness: 0.95 })); foot.position.y = -0.15; g.add(foot);
+  const head = new THREE.Group(); head.position.y = 4.1; g.add(head);                       // dreht sich mit dem Wind
+  const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.012, 6, 24), steel); hoop.rotation.y = Math.PI / 2; hoop.position.x = 0.12; head.add(hoop);
+  for (const a of [0.9, 2.25, 4.03, 5.38]) {                                               // Streben vom Mast zum Ring
+    const y = Math.cos(a) * 0.3, z = Math.sin(a) * 0.3, len = Math.hypot(0.12, y, z);
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, len, 5), steel);
+    st.position.set(0.06, y / 2, z / 2); st.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0.12, y, z).normalize()); head.add(st);
+  }
+  const cv = document.createElement('canvas'); cv.width = 320; cv.height = 64; const x = cv.getContext('2d');
+  for (let i = 0; i < 5; i++) { x.fillStyle = i % 2 ? '#f3efe6' : '#e8651a'; x.fillRect(i * 64, 0, 64, 64); }
+  let rs = 3; const rnd = () => (rs = (rs * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 2600; i++) { x.fillStyle = 'rgba(' + (rnd() < 0.5 ? '0,0,0,' : '255,255,255,') + (rnd() * 0.07).toFixed(3) + ')'; x.fillRect(rnd() * 320, rnd() * 64, 1 + rnd() * 3, 1); }   // Gewebe
+  x.fillStyle = 'rgba(40,30,20,0.25)'; for (let i = 1; i < 5; i++) x.fillRect(i * 64 - 1, 0, 2, 64);                                   // Nähte
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const K = 12, M = 14, LEN = 1.75, pos = new Float32Array((K + 1) * (M + 1) * 3), uv = [], idx = [];
+  for (let k = 0; k <= K; k++) for (let m = 0; m <= M; m++) uv.push(k / K, m / M);
+  for (let k = 0; k < K; k++) for (let m = 0; m < M; m++) { const a = k * (M + 1) + m, b = a + M + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
+  const sock = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide }));
+  sock.castShadow = true; sock.frustumCulled = false; head.add(sock);
+  g.userData.update = (w, t) => {
+    const aw = Math.abs(w), droop = (Math.PI / 2) * (1 - Math.min(1, aw / fullWind)) * 0.94, flutter = Math.min(1, aw) * 0.07;
+    head.rotation.y = w >= 0 ? 0 : Math.PI;
+    let px = 0.12, py = 0, i = 0;
+    for (let k = 0; k <= K; k++) {
+      const f = k / K, th = droop * Math.min(1, 0.25 + f * 1.6) + Math.sin(t * 7 - f * 5 + g.position.z) * flutter * f;
+      const r = 0.3 - 0.17 * f, nx = Math.sin(th), ny = Math.cos(th);
+      for (let m = 0; m <= M; m++) {
+        const a = m / M * 6.2832, c = Math.cos(a) * r, sn = Math.sin(a) * r;
+        pos[i++] = px + c * nx; pos[i++] = py + c * ny; pos[i++] = sn;
+      }
+      px += Math.cos(th) * LEN / K; py -= Math.sin(th) * LEN / K;
+    }
+    geo.attributes.position.needsUpdate = true; geo.computeVertexNormals();
+  };
+  g.userData.update(0, 0);
+  g.scale.setScalar(scale); return g;
+}
+
+// Distanzschild: Blechtafel mit Zahl an einem verzinkten Pfosten. Der Ursprung liegt am Boden, die Tafel zeigt nach +z.
+function makeDistanceSign(text) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const x = cv.getContext('2d');
+  x.fillStyle = '#f2f0e8'; x.fillRect(0, 0, 256, 128);
+  x.strokeStyle = '#1c1d1f'; x.lineWidth = 6; x.beginPath(); x.roundRect(8, 8, 240, 112, 12); x.stroke();
+  x.fillStyle = '#1c1d1f'; x.font = '700 78px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 128, 68);
+  let rs = text.length * 31 + (+text || 5); const rnd = () => (rs = (rs * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 9; i++) {                                                             // Rostfahnen und Schmutz
+    const sx = 10 + rnd() * 236, len = 20 + rnd() * 70, gr = x.createLinearGradient(0, 0, 0, len);
+    gr.addColorStop(0, 'rgba(120, 80, 45, ' + (0.08 + rnd() * 0.12).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(120, 80, 45, 0)');
+    x.fillStyle = gr; x.fillRect(sx, 0, 2 + rnd() * 4, len);
+  }
+  for (const by of [16, 112]) { x.fillStyle = '#8d9296'; x.beginPath(); x.arc(128, by, 4, 0, 6.2832); x.fill(); }   // Schrauben
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const g = new THREE.Group(), steel = galvanised();
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.4, 0.05), steel); post.position.y = 0.8; post.castShadow = true; g.add(post);
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.85, 0.012), steel); plate.position.set(0, 1.58, 0.032); plate.castShadow = true; g.add(plate);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.85), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, metalness: 0 })); face.position.set(0, 1.58, 0.039); g.add(face);
+  return g;
+}
+
+// Wasserfläche: spiegelt den Himmel, kleine Wellen aus einer berechneten Normalentextur. update(Zeit) lässt sie wandern.
+function makeWater(radius) {
+  const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const x = cv.getContext('2d'), img = x.createImageData(N, N), waves = [[1, 2, 0.3, 1], [3, -1, 1.7, 0.7], [-2, 5, 4.1, 0.45], [6, 3, 2.2, 0.3], [-7, -4, 5.3, 0.22], [4, -9, 0.9, 0.18]];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    let dx = 0, dy = 0;
+    for (const [a, b, ph, amp] of waves) { const c = Math.cos((a * i + b * j) / N * 6.2832 + ph) * amp; dx += c * a; dy += c * b; }   // ganze Wellenzahlen: kachelbar
+    const nx = -dx * 0.09, ny = -dy * 0.09, l = Math.hypot(nx, ny, 1), o = (j * N + i) * 4;
+    img.data[o] = (nx / l * 0.5 + 0.5) * 255; img.data[o + 1] = (ny / l * 0.5 + 0.5) * 255; img.data[o + 2] = (1 / l * 0.5 + 0.5) * 255; img.data[o + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  const nm = new THREE.CanvasTexture(cv); nm.wrapS = nm.wrapT = THREE.RepeatWrapping; nm.repeat.set(radius / 45, radius / 45); nm.anisotropy = 8;
+  const water = new THREE.Mesh(new THREE.CircleGeometry(radius, 72), new THREE.MeshStandardMaterial({ color: '#27485a', roughness: 0.06, metalness: 0.0, normalMap: nm, normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: 2.2 }));
+  water.rotation.x = -Math.PI / 2;
+  water.userData.update = t => { nm.offset.set(t * 0.004, t * 0.0025); };
+  return water;
+}
+
 function cambioraPoster(w, h) {
   const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 320;
   const x = cv.getContext('2d'), TERRA = '#C8401A', CREAM = '#FFF4EC';
@@ -199,14 +407,25 @@ function cambioraPoster(w, h) {
   x.fillStyle = '#1d1e21'; x.font = '700 124px system-ui, sans-serif'; x.fillText('Cambiora', 318, 150);
   x.fillStyle = '#4a4c52'; x.font = '500 47px system-ui, sans-serif'; x.fillText('Währungsrechner · offline', 322, 218);
   x.fillStyle = TERRA; x.font = '600 44px system-ui, sans-serif'; x.fillText('cambiora.com', 322, 278);
+  // Gebrauchsspuren: Stösse der vier Papierbahnen, Regenstreifen von oben, etwas Schmutz am unteren Rand
+  x.fillStyle = 'rgba(60, 50, 40, 0.16)'; for (let i = 1; i < 4; i++) x.fillRect(i * 256 - 1, 0, 2, 320);
+  let rs = 7; const rnd = () => (rs = (rs * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 46; i++) {
+    const sx = rnd() * 1024, len = 40 + rnd() * 200, gr = x.createLinearGradient(0, 0, 0, len);
+    gr.addColorStop(0, 'rgba(70, 60, 45, ' + (0.05 + rnd() * 0.08).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(70, 60, 45, 0)');
+    x.fillStyle = gr; x.fillRect(sx, 0, 2 + rnd() * 5, len);
+  }
+  const low = x.createLinearGradient(0, 230, 0, 320); low.addColorStop(0, 'rgba(80, 65, 45, 0)'); low.addColorStop(1, 'rgba(80, 65, 45, 0.2)');
+  x.fillStyle = low; x.fillRect(0, 230, 1024, 90);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   const g = new THREE.Group();
-  const back = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, h + 0.3, 0.12), new THREE.MeshLambertMaterial({ color: '#6e5236' }));
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: tex }));
-  face.position.z = 0.07; g.add(back, face);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, h + 0.3, 0.12), woodMaterial(w / 2.4, h / 2.4));   // Holzrahmen
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75, metalness: 0 }));
+  face.position.z = 0.065; face.receiveShadow = true; g.add(back, face);
   return g;
 }
 
+// ================================================================ Version 1 · Schiessstand
 function startClassic() {
   // ---------------------------------------------------------------- Konstanten
   const GAME_NAME = 'Zen Sniper · Version 1';
@@ -250,11 +469,15 @@ function startClassic() {
     throw err;
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  const HORIZON = new THREE.Color('#f4dcb6'), ZENITH = new THREE.Color('#6aa3d6');
+  const HORIZON = new THREE.Color('#d3dee8'), ZENITH = new THREE.Color('#6aa3d6');   // heller Tagesdunst
   scene.background = HORIZON.clone();
-  scene.fog = new THREE.Fog(HORIZON.clone(), 250, 4200);
+  scene.fog = new THREE.Fog(HORIZON.clone(), 400, 6500);
 
   const cam = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 9000);
   cam.rotation.order = 'YXZ';
@@ -262,10 +485,15 @@ function startClassic() {
   scene.add(cam);
   const camB = new THREE.PerspectiveCamera(50, 1, 0.1, 9000);   // Kugelkamera
 
-  scene.add(new THREE.HemisphereLight(0xfff0d8, 0x5d7440, 1.25));
-  const sun = new THREE.DirectionalLight(0xffdfa8, 1.7);
-  sun.position.set(-320, 240, 180);
-  scene.add(sun);
+  // Tagessonne von hinten links, so hoch wie im Himmelsfoto; ihr Schatten liegt jeweils beim Ziel (setupLevel)
+  const SUN_DIR = new THREE.Vector3(-0.642, 0.676, 0.361).normalize(), SKY_TURN = 245.4;
+  scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x8f7b52, 1.5));
+  const sun = new THREE.DirectionalLight(0xfff1dd, 3.0);
+  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+  { const sc = sun.shadow.camera; sc.left = -20; sc.right = 20; sc.top = 20; sc.bottom = -20; sc.near = 1; sc.far = 500; }
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.08;
+  sun.position.copy(SUN_DIR).multiplyScalar(220);
+  scene.add(sun, sun.target);
 
   const lam = (color, extra) => new THREE.MeshLambertMaterial(Object.assign({ color, flatShading: true }, extra || {}));
 
@@ -279,20 +507,29 @@ function startClassic() {
       col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    var sky = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
-    sky.renderOrder = -1;
+    var sky = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthTest: false, depthWrite: false }));
+    sky.renderOrder = -10;
     scene.add(sky);
+    photoSky(renderer, scene, sky, SKY_TURN);
   }
 
-  // Boden und Bahn
+  // Gelände: die Bahn und ihre Umgebung sind eben, seitlich, hinten und in der Ferne steigen bewaldete Hügel an
   {
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), lam('#7fa556'));
-    ground.rotation.x = -Math.PI / 2; ground.position.z = -2500; scene.add(ground);
-    const lane = new THREE.Mesh(new THREE.PlaneGeometry(26, 4000), lam('#93b866'));
-    lane.rotation.x = -Math.PI / 2; lane.position.set(0, 0.02, -2000); scene.add(lane);
+    const heightAt = (x, z) => sst(230, 900, Math.abs(x)) * (30 + 260 * fbm(x / 600 + 2.2, z / 600 + 5.1))
+      + sst(3000, 4300, -z) * (50 + 300 * fbm(x / 700 + 9.4, z / 700)) + sst(120, 700, z) * 60;
+    const C = k => new THREE.Color(k);
+    const M1 = C('#55702f'), M2 = C('#7f853d'), LANE = C('#73873a'), FOREST = C('#34522a'), ROCK = C('#77726f');
+    scene.add(polarTerrain(8500, 240, heightAt, (x, z, h, slope, tc) => {
+      const n1 = fbm(x / 70 + 1.3, z / 70 + 7.7), n2 = fbm(x / 19 + 4.4, z / 19 + 2.2);
+      tc.copy(M1).lerp(M2, sst(0.3, 0.72, n1) * 0.9);
+      tc.lerp(LANE, sst(15, 11.5, Math.abs(x)) * sst(6, -2, z) * 0.85);       // gemähte Bahn
+      tc.lerp(FOREST, sst(12, 90, h) * 0.85);
+      tc.lerp(ROCK, sst(240, 330, h + n2 * 90) * 0.8);
+      tc.multiplyScalar(0.9 + n2 * 0.2);
+    }));
   }
 
-  // Bäume, Felsen, Hügel
+  // Bäume, Felsen, Gras
   {
     const dummy = new THREE.Object3D(), c = new THREE.Color();
     const N = 620;
@@ -323,41 +560,27 @@ function startClassic() {
       rocks.setMatrixAt(i, dummy.matrix);
     }
     scene.add(rocks);
-    loadModel('nature', make => {
-      // bisher: Kegel ab 1.1 m Höhe; neu: ganzer Baum ab Boden, 1.25 hoch
-      swapInstanced(scene, [trees, trunks], natureParts(make, 'Pine'), (p, sc) => { p.y = 0; sc.y = (sc.y + 1.1) / 1.25; });
-      const tint = new THREE.Color('#9c9a8e'); for (let i = 0; i < R; i++) rocks.setColorAt(i, tint);
-      swapInstanced(scene, [rocks], natureParts(make, 'Rock'));
-    });
+    // bisher: Kegel ab 1.1 m Höhe; neu: ganze Tanne ab Boden, 1.3 hoch
+    loadFirs(scene, [trees, trunks], (p, sc) => { p.y = 0; sc.y = (sc.y + 1.1) / 1.3; });
+    loadModel('rocks', make => swapInstanced(scene, [rocks], natureParts(make, 'Rock')));
 
-    for (let i = 0; i < 26; i++) {
-      const back = i < 14;
-      const r = 320 + srand() * 520, h = 110 + srand() * 260;
-      const hill = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), lam(c.setHSL(0.28 + srand() * 0.1, 0.3, 0.3 + srand() * 0.08).getHex()));
-      if (back) hill.position.set(-3200 + i * 480 + srand() * 200, h / 2 - 12, -3200 - srand() * 700);
-      else { const side = i % 2 ? -1 : 1; hill.position.set(side * (650 + srand() * 700), h / 2 - 12, -200 - srand() * 2600); }
-      hill.rotation.y = srand() * 6.28;
-      scene.add(hill);
+    // Grasbüschel neben der gemähten Bahn, dazu kleine auf der Bahn selbst
+    const GN = 9000, grass = new THREE.InstancedMesh(new THREE.ConeGeometry(0.05, 1, 3), lam('#6f8a3c'), GN);
+    for (let i = 0; i < GN; i++) {
+      const lane = i % 6 === 0, side = srand() < 0.5 ? -1 : 1;
+      let x = lane ? (srand() * 2 - 1) * 12 : side * (12.5 + Math.pow(srand(), 1.6) * 60), z = 14 - Math.pow(srand(), 1.5) * (lane ? 110 : 190);
+      if (Math.abs(x) < 2.1 && z > -2.3) x = side * (2.2 + srand() * 4);     // nicht auf der Betonplatte
+      dummy.position.set(x, 0.02, z); dummy.rotation.set(0, srand() * 6.28, 0); dummy.scale.setScalar(lane ? 0.3 + srand() * 0.25 : 0.7 + srand() * 0.7); dummy.updateMatrix();
+      grass.setMatrixAt(i, dummy.matrix);
     }
+    grass.visible = false; scene.add(grass); loadGrass(scene, [grass]);
   }
 
   // Distanzschilder
-  function textTexture(text, w, h, bg, fg, font) {
-    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-    const x = cv.getContext('2d');
-    x.fillStyle = bg; x.fillRect(0, 0, w, h);
-    x.fillStyle = fg; x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.fillText(text, w / 2, h / 2 + 2);
-    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
-  }
   {
-    const postG = new THREE.CylinderGeometry(0.06, 0.06, 1.3, 5), boardG = new THREE.PlaneGeometry(1.7, 0.85);
-    const postM = lam('#6b4a2e');
     for (let d = 100; d <= 1500; d += 100) {
       for (const side of [-1, 1]) {
-        const post = new THREE.Mesh(postG, postM); post.position.set(side * 8.5, 0.65, -d); scene.add(post);
-        const board = new THREE.Mesh(boardG, new THREE.MeshLambertMaterial({ map: textTexture(String(d), 128, 64, '#f6f1e3', '#2a2a26', '500 44px system-ui, sans-serif') }));
-        board.position.set(side * 8.5, 1.6, -d + 0.01); scene.add(board);
+        const sign = makeDistanceSign(String(d)); sign.position.set(side * 8.5, 0, -d); scene.add(sign);
       }
     }
   }
@@ -370,7 +593,7 @@ function startClassic() {
     for (const sx of [-0.75, 0.75]) for (const sz of [-0.3, -1.2]) {
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.12, 0.08), lam('#74583a')); leg.position.set(sx, 0.56, sz); stand.add(leg);
     }
-    loadModel('stand_range', make => { stand.clear(); stand.add(make()); rest.on = true; });
+    loadModel('stand_range', make => { const m = make(); m.traverse(o => { if (o.isMesh) o.receiveShadow = true; }); stand.clear(); stand.add(m); rest.on = true; }, true);
   }
   const rifle = new THREE.Group();
   {
@@ -397,12 +620,12 @@ function startClassic() {
     for (const sx of [-1.05, 1.05]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.1, PIVOT_Y, 0.1), steel); p.position.set(sx, PIVOT_Y / 2, 0); frame.add(p); }
     const bar = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.1, 0.1), steel); bar.position.set(0, PIVOT_Y, 0); frame.add(bar);
     const base = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.12, 0.7), steel); base.position.set(0, 0.06, 0); frame.add(base);
-    loadModel('frame_steel', make => { frame.clear(); frame.add(make()); });
+    loadModel('frame_steel', make => { frame.clear(); frame.add(make()); }, true);
     swing.position.set(0, PIVOT_Y, 0); target.add(swing);
     const cy = TARGET_H - PIVOT_Y;
     for (const sx of [-0.35, 0.35]) { const ch = new THREE.Mesh(new THREE.BoxGeometry(0.025, PIVOT_Y - TARGET_H - TARGET_R * 0.8, 0.025), steel); ch.position.set(sx, (cy + TARGET_R * 0.8) / 2, 0); swing.add(ch); }
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(TARGET_R, TARGET_R, 0.05, 28), lam('#c9ccd0', { flatShading: false })); disc.rotation.x = Math.PI / 2; disc.position.set(0, cy, 0); swing.add(disc);
-    loadModel('gong', make => { const m = make(); m.position.set(0, cy, 0); m.scale.setScalar(TARGET_R); swing.remove(disc); swing.add(m); });
+    loadModel('gong', make => { const m = make(); m.position.set(0, cy, 0); m.scale.setScalar(TARGET_R); swing.remove(disc); swing.add(m); }, true);
     const cv = document.createElement('canvas'); cv.width = cv.height = 256; const x = cv.getContext('2d');
     const ring = (r, c) => { x.fillStyle = c; x.beginPath(); x.arc(128, 128, r * 128, 0, 6.2832); x.fill(); };
     ring(1, '#d6392e'); ring(0.84, '#f7f4ec'); ring(0.62, '#d6392e'); ring(0.5, '#f7f4ec'); ring(BULL_R / TARGET_R, '#d6392e');
@@ -411,24 +634,16 @@ function startClassic() {
     const face = new THREE.Mesh(new THREE.CircleGeometry(TARGET_R, 28), faceMat); face.position.set(0, cy, 0.03); swing.add(face);
     scene.add(target);
   }
-  const rail = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.06, 0.9), lam('#6f6a60')); scene.add(rail);
-  const berm = new THREE.Mesh(new THREE.BoxGeometry(BERM_W, BERM_H, 5), lam('#c4a777')); scene.add(berm);
-  const bermTop = new THREE.Mesh(new THREE.BoxGeometry(BERM_W + 2, 0.6, 6), lam('#7fa556')); scene.add(bermTop);
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.06, 0.9), new THREE.MeshStandardMaterial({ color: '#8f8c86', roughness: 0.95 })); rail.receiveShadow = true; scene.add(rail);
+  // Kugelfang: Erdwall mit unebener Front (nur nach hinten ausgebeult, damit Einschläge sichtbar bleiben) und Grasnarbe obenauf
+  const bermG = new THREE.BoxGeometry(BERM_W, BERM_H, 5, 40, 8, 1);
+  { const p = bermG.attributes.position; for (let i = 0; i < p.count; i++) if (p.getZ(i) > 0) p.setZ(i, 2.5 - 0.5 * fbm(p.getX(i) / 5 + 3.3, p.getY(i) / 3 + 1.1)); bermG.computeVertexNormals(); }
+  const berm = new THREE.Mesh(bermG, detailMap(new THREE.MeshLambertMaterial({ color: '#9a8560' }), 9, 1.3)); berm.receiveShadow = true; scene.add(berm);
+  const bermTop = new THREE.Mesh(new THREE.BoxGeometry(BERM_W + 2, 0.6, 6), detailMap(new THREE.MeshLambertMaterial({ color: '#5e7a34' }), 9, 0.8)); scene.add(bermTop);
   const bermMarks = [];
   { const ad = cambioraPoster(12, 3.75); ad.position.set(16.5, -0.6, 2.58); berm.add(ad); }   // Plakat am Kugelfang rechts vom Ziel, wandert mit (links würde der nahe Windsack davorstehen)
 
-  function makeWindsock(scale) {
-    const g = new THREE.Group();
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 4.2, 6), lam('#e8e4d8')); pole.position.y = 2.1; g.add(pole);
-    const cv = document.createElement('canvas'); cv.width = 8; cv.height = 64; const x = cv.getContext('2d');
-    for (let i = 0; i < 5; i++) { x.fillStyle = i % 2 ? '#fbf7ee' : '#f07a1f'; x.fillRect(0, i * 13, 8, 13); }
-    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-    const cg = new THREE.ConeGeometry(0.32, 1.7, 8, 1, true); cg.translate(0, 0.85, 0); cg.rotateZ(-Math.PI / 2);   // Spitze zeigt nach +x
-    const sock = new THREE.Mesh(cg, new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide }));
-    sock.position.y = 4.1; sock.rotation.order = 'YXZ'; g.add(sock);
-    g.scale.setScalar(scale); g.userData.sock = sock; scene.add(g); return g;
-  }
-  const sockNear = makeWindsock(1), sockFar = makeWindsock(1.5);
+  const sockNear = makeWindsock(1, 7), sockFar = makeWindsock(1.5, 7); scene.add(sockNear, sockFar);
   sockNear.position.set(-5, 0, -45);
 
   // Leuchtspur, Kugel, Staub
@@ -534,6 +749,7 @@ function startClassic() {
     swing.rotation.x = 0; S.swingT = -10;
     rail.position.set(0, 0.03, z); rail.visible = L.amp > 0;
     berm.position.set(0, BERM_H / 2, z - BERM_GAP - 2.5);
+    sun.target.position.set(0, 0, z); sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 220);
     bermTop.position.set(0, BERM_H + 0.3, z - BERM_GAP - 2.5);
     sockFar.position.set(7, 0, z + 0.5);
     $('hDist').textContent = L.dist + ' m';
@@ -824,11 +1040,7 @@ function startClassic() {
 
     // Windsäcke
     const w = windAt(S.gameTime), aw = Math.abs(w);
-    for (const g of [sockNear, sockFar]) {
-      const s = g.userData.sock;
-      s.rotation.y = w >= 0 ? 0 : Math.PI;
-      s.rotation.z = -(Math.PI / 2) * (1 - clamp(aw / 7, 0, 1)) * 0.92 + Math.sin(t * 6 + g.position.z) * 0.04 * Math.min(1, aw);
-    }
+    for (const g of [sockNear, sockFar]) g.userData.update(w, t);
     if (windGain && ac) windGain.gain.setTargetAtTime(0.012 + 0.011 * aw, ac.currentTime, 0.6);
 
     // Kugel
@@ -896,6 +1108,9 @@ function startClassic() {
 }
 
 // ================================================================ Version 2 · Bergtal
+// Realistische Grafik: Himmel als Foto, Texturen und Modelle aus frei lizenzierten Poly-Haven-Assets
+// (assets/real/, aufbereitet von blender/realistic.py). Bis ein Asset geladen ist oder falls es fehlt,
+// steht an seiner Stelle eine einfache Form.
 function startValley() {
   // ---------------------------------------------------------------- Konstanten
   const GAME_NAME = 'Zen Sniper · Version 2';
@@ -915,20 +1130,12 @@ function startValley() {
 
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const sst = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
   const fmt1 = v => (Math.round(v * 10) / 10).toFixed(1);
   const rad = THREE.MathUtils.degToRad, deg = THREE.MathUtils.radToDeg;
 
   // deterministischer Zufall und Rauschen für die Landschaft
   let seed = 1337;
   const srand = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-  const hash = (i, j) => { let n = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; n = Math.imul(n ^ n >>> 13, 1274126177); return ((n ^ n >>> 16) >>> 0) / 4294967296; };
-  function vnoise(x, y) {
-    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-    const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
-    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-  }
-  const fbm = (x, y) => vnoise(x, y) * 0.55 + vnoise(x * 2.1 + 7.3, y * 2.1 + 3.1) * 0.3 + vnoise(x * 4.3 + 13.7, y * 4.3 + 17.9) * 0.15;
 
   // Geländehöhe: Schützenhügel, flache Bahn, See, bewaldete Hänge, Berge
   const LAKE = { x: 185, z: -640, y: -2.2 };
@@ -940,7 +1147,8 @@ function startValley() {
     h += sst(230, 1150, ax) * (45 + 120 * fbm(x / 420 + 5.5, z / 420 + 9.1));
     h += sst(60, 700, z) * 70;
     const m = sst(2100, 5200, Math.max(ax * 1.55, -z, z * 2.2));
-    if (m > 0) { const f = fbm(x / 1300 + 11.1, z / 1300 - 4.2), ridge = 1 - Math.abs(2 * f - 1); h += m * (170 + 1300 * ridge * ridge + 190 * fbm(x / 350, z / 350)); }
+    if (m > 0) { const f = fbm(x / 1300 + 11.1, z / 1300 - 4.2), ridge = 1 - Math.abs(2 * f - 1); h += m * (170 + 1300 * ridge * ridge + 190 * fbm(x / 350, z / 350)
+      + 70 * (fbm(x / 110 + 3.1, z / 110 + 8.2) - 0.5) + 28 * (fbm(x / 41 + 6.6, z / 41 + 1.9) - 0.5)); }   // dazu feinere Zacken, nur in den Bergen
     return h;
   }
   const EYE_Y = heightAt(0, 0) + EYE_H;
@@ -968,8 +1176,8 @@ function startValley() {
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  const HAZE = new THREE.Color('#f3cfa4');
-  scene.fog = new THREE.Fog(HAZE, 900, 19000);
+  const HAZE = new THREE.Color('#d3dee8');                                // heller Tagesdunst
+  scene.fog = new THREE.Fog(HAZE, 600, 13000);
 
   const cam = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 30000);      // Blick ohne Zielfernrohr
   const camZ = new THREE.PerspectiveCamera(10, 1, 0.1, 30000);           // Bild im Zielfernrohr
@@ -978,11 +1186,12 @@ function startValley() {
   cam.position.set(0, EYE_Y, 0);
   scene.add(cam);
 
-  // Abendsonne vorne rechts, dazu Himmelslicht und eine weiche Aufhellung von hinten
-  const SUN_AZ = rad(29), SUN_EL = rad(15);
+  // Tagessonne vorne rechts, dazu Himmelslicht und eine weiche Aufhellung von hinten
+  const SUN_AZ = rad(29), SUN_EL = rad(42.5);                           // so hoch wie die Sonne im Himmelsfoto
+  const SKY_TURN = 97;                                                   // Grad, um die das Himmelsfoto gedreht wird
   const SUN_DIR = new THREE.Vector3(Math.sin(SUN_AZ) * Math.cos(SUN_EL), Math.sin(SUN_EL), -Math.cos(SUN_AZ) * Math.cos(SUN_EL)).normalize();
   scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x8f7b52, 1.5));
-  const sun = new THREE.DirectionalLight(0xffc27a, 3.4);
+  const sun = new THREE.DirectionalLight(0xfff1dd, 3.0);
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
   { const sc = sun.shadow.camera; sc.left = -20; sc.right = 20; sc.top = 20; sc.bottom = -20; sc.near = 1; sc.far = 500; }
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.08;
@@ -1012,19 +1221,13 @@ function startValley() {
       }`,
   }));
   sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
+  photoSky(renderer, scene, sky, SKY_TURN);
 
-  // Gelände als Polarnetz: fein beim Schützen, grob in der Ferne
+  // Gelände
   {
-    const rings = [0]; let r = 2.5; while (r < 12500) { rings.push(r); r = r * 1.07 + 0.6; }
-    const S = 184, n = rings.length, pos = new Float32Array(n * S * 3), col = new Float32Array(n * S * 3), idx = [];
     const C = k => new THREE.Color(k);
-    const M1 = C('#6c983f'), M2 = C('#a6b352'), FOREST = C('#4a7234'), ROCK = C('#7f7479'), SNOW = C('#fbf6ee'), SAND = C('#c2b07c');
-    for (let i = 0; i < n; i++) for (let j = 0; j < S; j++) {
-      let rr = rings[i], th = j / S * Math.PI * 2;
-      if (i > 0) { th += (hash(i, j) - 0.5) * 0.6 * (Math.PI * 2 / S); rr += (hash(j + 71, i + 13) - 0.5) * 0.5 * (rings[i] - rings[i - 1]); }
-      const x = rr * Math.sin(th), z = -rr * Math.cos(th), h = heightAt(x, z), k = (i * S + j) * 3;
-      pos[k] = x; pos[k + 1] = h; pos[k + 2] = z;
-      const e = 6 + rr * 0.02, slope = Math.hypot(heightAt(x + e, z) - h, heightAt(x, z + e) - h) / e;
+    const M1 = C('#55702f'), M2 = C('#7f853d'), FOREST = C('#3b5829'), ROCK = C('#77726f'), SNOW = C('#fbf6ee'), SAND = C('#a39870');
+    scene.add(polarTerrain(12500, 300, heightAt, (x, z, h, slope, tc) => {
       const n1 = fbm(x / 70 + 1.3, z / 70 + 7.7), n2 = fbm(x / 19 + 4.4, z / 19 + 2.2);
       tc.copy(M1).lerp(M2, sst(0.3, 0.72, n1) * 0.9);
       tc.lerp(FOREST, sst(18, 110, h) * 0.8);
@@ -1032,16 +1235,9 @@ function startValley() {
       tc.lerp(SNOW, sst(900, 1080, h + n2 * 180 - slope * 70));
       tc.lerp(SAND, sst(-1.0, -2.6, h));
       tc.multiplyScalar(0.9 + n2 * 0.2);
-      col[k] = tc.r; col[k + 1] = tc.g; col[k + 2] = tc.b;
-      if (i < n - 1) { const a = i * S + j, b = i * S + (j + 1) % S, c = a + S, d = b + S; idx.push(a, b, c, b, d, c); }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-    const terrain = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-    terrain.receiveShadow = true; terrain.frustumCulled = false; scene.add(terrain);
+    }));
 
-    const water = new THREE.Mesh(new THREE.CircleGeometry(170, 28), new THREE.MeshPhongMaterial({ color: '#6ea7c7', specular: '#ffe9c0', shininess: 90 }));
-    water.rotation.x = -Math.PI / 2; water.position.set(LAKE.x, LAKE.y, LAKE.z); scene.add(water);
+    var water = makeWater(170); water.position.set(LAKE.x, LAKE.y, LAKE.z); scene.add(water);
   }
 
   // Geometrien zusammenfügen (für Tannen aus mehreren Kegeln)
@@ -1100,13 +1296,11 @@ function startValley() {
       rocks.setMatrixAt(i, dummy.matrix); tc.setHSL(0.09 + srand() * 0.04, 0.08 + srand() * 0.1, 0.5 + srand() * 0.14); rocks.setColorAt(i, tc);
     }
     rocks.frustumCulled = false; scene.add(rocks);
-    loadModel('nature', make => {
-      swapInstanced(scene, [pines, trunks], natureParts(make, 'Pine'), p => { p.y -= 0.9; });   // bisher begann die Krone 0.9 m über dem Boden
-      swapInstanced(scene, [rocks], natureParts(make, 'Rock'));
-    });
+    loadFirs(scene, [pines, trunks], p => { p.y -= 0.9; });
+    loadModel('rocks', make => swapInstanced(scene, [rocks], natureParts(make, 'Rock')));
 
     const bladeG = new THREE.ConeGeometry(0.05, 1, 3); bladeG.translate(0, 0.5, 0);
-    const GN = 4200, grass = new THREE.InstancedMesh(bladeG, lam('#ffffff'), GN);
+    const GN = 9000, grass = new THREE.InstancedMesh(bladeG, lam('#ffffff'), GN);   // Platzhalter-Halme, werden durch Grasbüschel ersetzt
     for (let i = 0; i < GN; i++) {
       const x = (srand() * 2 - 1) * 45, z = -2 - Math.pow(srand(), 1.7) * 130;
       if (Math.abs(x) < 3 && z > -4) { dummy.position.set(8, heightAt(8, z), z); } else dummy.position.set(x, heightAt(x, z) - 0.05, z);
@@ -1114,18 +1308,7 @@ function startValley() {
       grass.setMatrixAt(i, dummy.matrix); tc.setHSL(0.19 + srand() * 0.1, 0.5 + srand() * 0.2, 0.3 + srand() * 0.16); grass.setColorAt(i, tc);
     }
     grass.frustumCulled = false; scene.add(grass);
-
-    var clouds = new THREE.Group();
-    const CN = 120, puffsI = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), lam('#ffffff', { emissive: '#ffe9d8', emissiveIntensity: 0.8, fog: false }), CN);
-    let ci = 0;
-    for (let c = 0; c < 15; c++) {
-      const cx = (srand() * 2 - 1) * 11000, cz = -6000 - srand() * 7000, cy = 2600 + srand() * 1900, sc = 260 + srand() * 320;
-      for (let k = 0; k < 8 && ci < CN; k++, ci++) {
-        dummy.position.set(cx + (srand() - 0.5) * sc * 4.5, cy + (srand() - 0.3) * sc * 0.5, cz + (srand() - 0.5) * sc * 2);
-        const s = sc * (0.5 + srand() * 0.8); dummy.scale.set(s * 1.7, s * 0.42, s); dummy.rotation.set(0, srand() * 6.28, 0); dummy.updateMatrix(); puffsI.setMatrixAt(ci, dummy.matrix);
-      }
-    }
-    puffsI.frustumCulled = false; clouds.add(puffsI); scene.add(clouds);
+    grass.visible = false; loadGrass(scene, [grass], (p, sc) => { p.y += 0.03; sc.setScalar(0.5 + sc.y * 1.5); });
   }
 
   // Schützenstand auf dem Hügel und Gewehr (nur ohne Zielfernrohr sichtbar)
@@ -1133,7 +1316,7 @@ function startValley() {
     const y0 = heightAt(0, 0), wood = lam('#8a6a45'), wood2 = lam('#74583a');
     const stand = new THREE.Group(); stand.position.y = y0; scene.add(stand);
     for (let i = 0; i < 7; i++) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.12, 4.4), i % 2 ? wood : wood2); p.position.set(-2.1 + i * 0.7, 0.02, -0.4); stand.add(p); }
-    loadModel('stand_valley', make => { const m = make(); m.traverse(o => { if (o.isMesh) o.receiveShadow = true; }); stand.clear(); stand.add(m); rest.on = true; }, true);
+    loadModel('stand', make => { const m = make(); m.traverse(o => { if (o.isMesh) o.receiveShadow = true; }); stand.clear(); stand.add(m); rest.on = true; }, true);
   }
   const rifle = new THREE.Group();
   {
@@ -1147,17 +1330,9 @@ function startValley() {
     scene.add(rifle);
     loadModel('rifle', make => { rifle.clear(); rifle.add(make()); });
   }
-  const rest = makeRest(rifle, cam, new THREE.Vector3(0.12, -0.07, 0), 0.05, new THREE.Vector3(0, -0.252, -0.80), new THREE.Vector3(0.08, EYE_Y - 0.381, -0.81));   // etwas tiefer, weil der Blick ins Tal leicht nach unten geht
+  const rest = makeRest(rifle, cam, new THREE.Vector3(0.12, -0.07, 0), 0.05, new THREE.Vector3(0, -0.252, -0.63), new THREE.Vector3(0.08, EYE_Y - 0.381, -0.81));   // etwas tiefer, weil der Blick ins Tal leicht nach unten geht
 
   // ---------------------------------------------------------------- Ziele, Schilder, Windsäcke
-  function textTexture(text, w, h, bg, fg, font) {
-    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-    const x = cv.getContext('2d');
-    x.fillStyle = bg; x.fillRect(0, 0, w, h);
-    x.fillStyle = fg; x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.fillText(text, w / 2, h / 2 + 2);
-    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
-  }
   const frameWood = lam('#6e5236'), steel = lam('#55585c');
   const postG = new THREE.BoxGeometry(0.12, PIVOT_Y + 0.6, 0.12), barG = new THREE.BoxGeometry(2.5, 0.12, 0.12), chainG = new THREE.BoxGeometry(0.025, 1, 0.025);
   const frames = [];
@@ -1173,7 +1348,6 @@ function startValley() {
   const decor = [], plates = [];
   {
     const rust = lam('#8a5a3b', { flatShading: false });
-    const signPostG = new THREE.CylinderGeometry(0.05, 0.05, 1.6, 5), boardG = new THREE.PlaneGeometry(1.7, 0.85);
     SLOT_X.forEach((x0, i) => {
       const d = (i + 1) * 100, R = targetR(d), g = new THREE.Group();
       g.position.set(x0, heightAt(x0, -d), -d);
@@ -1184,9 +1358,7 @@ function startValley() {
       plates.push({ sw, plate, R });
       scene.add(g); decor.push(g);
       const sx = x0 + 6.6, sz = -d + 2, sy = heightAt(sx, sz);
-      const post = new THREE.Mesh(signPostG, frameWood); post.position.set(sx, sy + 0.5, sz); post.castShadow = true; scene.add(post);
-      const board = new THREE.Mesh(boardG, new THREE.MeshLambertMaterial({ map: textTexture(String(d), 128, 64, '#2c3136', '#f6f1e3', '500 44px system-ui, sans-serif') }));
-      board.position.set(sx, sy + 1.55, sz + 0.06); board.castShadow = true; scene.add(board);
+      const sign = makeDistanceSign(String(d)); sign.position.set(sx, sy, sz); scene.add(sign);
     });
   }
 
@@ -1194,7 +1366,7 @@ function startValley() {
   {
     const ax = -13, az = -95, ay = heightAt(ax, az), ad = cambioraPoster(6, 1.875);
     ad.position.set(ax, ay + 2.75, az); ad.rotation.y = Math.atan2(-ax, -az);
-    for (const sx of [-2.2, 2.2]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.9, 0.16), frameWood); p.position.set(sx, -2.3, -0.1); p.castShadow = true; ad.add(p); }
+    for (const sx of [-2.2, 2.2]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.16, 4.6, 0.16), woodMaterial(0.25, 2.2)); p.position.set(sx, -1.45, -0.14); p.castShadow = true; ad.add(p); }
     ad.children[0].castShadow = true; scene.add(ad);
   }
 
@@ -1215,9 +1387,8 @@ function startValley() {
     loadModel('frame_wood', make => frames.forEach(f => { f.clear(); f.add(make()); }), true);
     loadModel('gong', make => {
       const m = make(); m.scale.setScalar(0.6); gong.remove(disc); gong.add(m);
-      const rust = new THREE.MeshStandardMaterial({ color: '#8a5a3b', roughness: 0.9, flatShading: true });   // die ruhenden Ziele bleiben rostig
       for (const q of plates) {
-        const r = make(); r.traverse(o => { if (o.isMesh) o.material = rust; });
+        const r = make();
         r.scale.setScalar(q.R); r.position.y = TARGET_H - PIVOT_Y; q.sw.remove(q.plate); q.sw.add(r);
       }
     }, true);
@@ -1231,18 +1402,7 @@ function startValley() {
   }
   const rail = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.1, 0.9), lam('#6f6a60')); rail.receiveShadow = true; scene.add(rail);
 
-  function makeWindsock(scale) {
-    const g = new THREE.Group();
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 4.7, 6), lam('#e8e4d8')); pole.position.y = 1.85; pole.castShadow = true; g.add(pole);
-    const cv = document.createElement('canvas'); cv.width = 8; cv.height = 64; const x = cv.getContext('2d');
-    for (let i = 0; i < 5; i++) { x.fillStyle = i % 2 ? '#fbf7ee' : '#f07a1f'; x.fillRect(0, i * 13, 8, 13); }
-    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-    const cg = new THREE.ConeGeometry(0.32, 1.7, 8, 1, true); cg.translate(0, 0.85, 0); cg.rotateZ(-Math.PI / 2);   // Spitze zeigt nach +x
-    const sock = new THREE.Mesh(cg, new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.08 }));
-    sock.position.y = 4.1; sock.rotation.order = 'YXZ'; sock.castShadow = true; g.add(sock);
-    g.scale.setScalar(scale); g.userData.sock = sock; scene.add(g); return g;
-  }
-  const sockNear = makeWindsock(1), sockFar = makeWindsock(1.5);
+  const sockNear = makeWindsock(1, 8), sockFar = makeWindsock(1.5, 8); scene.add(sockNear, sockFar);
   sockNear.position.set(-9, heightAt(-9, -34), -34);
 
   // Leuchtspur, Kugel, Staub, Markierung für Fehlschüsse
@@ -1693,12 +1853,8 @@ function startValley() {
 
     // Windsäcke, Wolken, Windrauschen
     const w = windAt(S.gameTime), aw = Math.abs(w);
-    for (const g of [sockNear, sockFar]) {
-      const s = g.userData.sock;
-      s.rotation.y = w >= 0 ? 0 : Math.PI;
-      s.rotation.z = -(Math.PI / 2) * (1 - clamp(aw / 8, 0, 1)) * 0.92 + Math.sin(t * 6 + g.position.z) * 0.04 * Math.min(1, aw);
-    }
-    clouds.position.x = clamp(clouds.position.x + (2 + w) * dt * 2, -3000, 3000);
+    water.userData.update(t);
+    for (const g of [sockNear, sockFar]) g.userData.update(w, t);
     if (windGain && ac) windGain.gain.setTargetAtTime(0.012 + 0.011 * aw, ac.currentTime, 0.6);
 
     // Kugel
@@ -1790,8 +1946,8 @@ function startValley() {
   let started = false;
   const record = key => { try { const b = JSON.parse(localStorage.getItem(key) || 'null'); return b && b.score ? 'Rekord: ' + b.score + ' Punkte · ' + b.dist + ' m' : 'Noch kein Rekord'; } catch (e) { return ''; } };
   el('panel').innerHTML = '<h1>Zen Sniper</h1><p class="sub">Welche Version möchtest du spielen?</p><div class="choices">' +
-    '<div class="choice" data-v="1"><h3>Version 1</h3><div class="name">Schiessstand</div><p>Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor.</p><p class="rec">' + record('zenSniperBest') + '</p></div>' +
-    '<div class="choice" data-v="2"><h3>Version 2</h3><div class="name">Bergtal</div><p>Tal mit Bergen und See. Kugelfall wie bei einem echten Gewehr, Ziele bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar.</p><p class="rec">' + record('zenSniperBest2') + '</p></div>' +
+    '<div class="choice" data-v="1"><h3>Version 1</h3><div class="name">Schiessstand</div><p>Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor. Lädt rund 12 MB.</p><p class="rec">' + record('zenSniperBest') + '</p></div>' +
+    '<div class="choice" data-v="2"><h3>Version 2</h3><div class="name">Bergtal</div><p>Tal mit Bergen und See in realistischer Grafik. Kugelfall wie bei einem echten Gewehr, Ziele bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. Lädt rund 19 MB.</p><p class="rec">' + record('zenSniperBest2') + '</p></div>' +
     '</div><p class="hint">Auch mit den Tasten 1 und 2. Wechseln kannst du später über «Version wechseln».</p>';
   el('overlay').style.cursor = 'default';
   function start(v) {

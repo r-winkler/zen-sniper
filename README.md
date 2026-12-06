@@ -15,6 +15,8 @@ Beim Start wählst du, welche Version du spielen möchtest.
 | ![Blick durchs Zielfernrohr auf dem Schiessstand](screenshots/schiessstand.png) | ![Blick durchs Zielfernrohr im Bergtal](screenshots/bergtal.png) |
 | Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor. | Tal mit Bergen und See. Kugelfall wie bei einem echten Gewehr, Ziele von 100 bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. |
 
+Beide Versionen haben eine realistische Grafik mit Himmelsfoto, Texturen und realistischen Modellen und laden dafür 12 bis 19 MB.
+
 ## So wird gespielt
 
 - Jeder Treffer führt zur nächsten Stufe: mehr Distanz, mehr Wind, später bewegte Ziele.
@@ -52,7 +54,9 @@ Beispiel für Version 2: Bei 5 m/s Wind auf 600 m hältst du 5 Strich höher und
 - three.js 0.187 wird von jsDelivr geladen, zum Spielen braucht es deshalb eine Internetverbindung.
 - Die Maus wird mit der Pointer Lock API eingefangen, das Spiel ist für Desktop mit Maus gedacht.
 - Das Fadenkreuz ist ein SVG-Overlay, alle Töne entstehen mit der Web Audio API.
-- Die 3D-Modelle liegen als glTF-Dateien in `assets/models/`. Erzeugt werden sie von den Python-Skripten in `blender/`, zum Beispiel mit `blender --background --python blender/rifle.py`; die `.blend`-Dateien daneben lassen sich in Blender von Hand bearbeiten. Ein erneuter Lauf des Skripts überschreibt Modell und `.blend`.
+- Modelle und Texturen liegen in `assets/real/`. Gewehr des Bergtals, Felsen, Tannen, Gras, Munitionskiste, Himmel und alle Texturen stammen von [Poly Haven](https://polyhaven.com/) (Lizenz CC0).
+- Schiesstisch, Schützenstand, Zielgestelle, Gong und das Kleinkalibergewehr sind eigene Modelle: Die Python-Skripte in `blender/` bauen sie als `.blend`-Dateien, zum Beispiel `blender --background --python blender/stands.py`. Ein erneuter Lauf überschreibt die `.blend`-Datei samt Änderungen von Hand.
+- `blender/realistic.py` bereitet alles für das Spiel auf: Es liest die `.blend`-Dateien und die heruntergeladenen Poly-Haven-Assets, versieht die eigenen Modelle mit Texturen und runden Kanten und schreibt die Dateien nach `assets/real/`. Im Kopf des Skripts stehen die verwendeten Assets.
 - Der Browser muss WebGL unterstützen. Fehlt es, zeigt das Spiel einen Hinweis; meist hilft es, die Hardwarebeschleunigung in den Browser-Einstellungen einzuschalten.
 
 ## Lokal starten

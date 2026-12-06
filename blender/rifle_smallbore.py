@@ -1,18 +1,18 @@
-# Builds the small-bore target rifle for version 1 (Schiessstand) and exports it for the game.
+# Builds the small-bore target rifle for version 1 (Schiessstand).
 #
 #   blender --background --python blender/rifle_smallbore.py
 #
-# Writes assets/models/rifle_smallbore.glb and blender/rifle_smallbore.blend.
-# Running the script again overwrites both files, including manual changes to the .blend.
+# Writes blender/rifle_smallbore.blend; running the script again overwrites manual changes to it.
+# blender/realistic.py reads the .blend and writes the textured assets/real/rifle_smallbore.glb.
 #
 # A light .22 rifle fits the strong bullet drop of this version: pale beech stock, thin short barrel,
-# small scope, front sight, no bipod. Axes and offset as in rifle.py; the bore sits 0.2 m below the eye.
+# small scope, front sight, no bipod. The butt is at the origin and the barrel points along +Y; the bore sits 0.2 m below the eye.
 
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import Builder, export, material, reset, save
+from common import Builder, material, reset, save
 
 reset()
 b = Builder(offset=(0, 0, -0.2))
@@ -71,7 +71,6 @@ box(-0.013, 0.013, 0.468, 0.502, SZ - 0.013, SZ + 0.013, BLACK)                 
 rod((0, 0.485, SZ + 0.011), (0, 0.485, SZ + 0.030), 0.0100, BRASS)                        # elevation turret
 rod((0.011, 0.485, SZ), (0.030, 0.485, SZ), 0.0095, BRASS)                                # windage turret
 
-# ---------------------------------------------------------------- join and export
+# ---------------------------------------------------------------- join and save
 rifle = b.join("RifleSmallbore")
 save("rifle_smallbore.blend")
-export(rifle, "rifle_smallbore.glb")
