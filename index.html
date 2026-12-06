@@ -212,12 +212,55 @@ const CFG = { sens: 1, vol: 0.8, keys: { breath: 'Space', spot: 'KeyF', mute: 'K
 try { const c = JSON.parse(localStorage.getItem('zenSniperSettings') || 'null'); if (c) { if (c.sens > 0) CFG.sens = c.sens; if (c.vol >= 0) CFG.vol = c.vol; Object.assign(CFG.keys, c.keys || {}); } } catch (e) {}
 const saveCfg = () => { try { localStorage.setItem('zenSniperSettings', JSON.stringify(CFG)); } catch (e) {} };
 const keyName = code => code === 'Space' ? 'Leertaste' : /^Key.$/.test(code) ? code[3] : /^Digit.$/.test(code) ? code[5] : ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Enter: 'Enter', Tab: 'Tab' })[code] || code;
+// Regler und Tastenbelegung, im Versionsmenü und im Pausenbild. bindSettings() verbindet sie nach dem Einfügen;
+// onChange meldet eine Änderung, damit das laufende Spiel die Lautstärke gleich übernimmt.
+const settingsHtml = () => '<div class="set"><label>Empfindlichkeit <input type="range" class="sSens" min="0.3" max="2.5" step="0.05"><span class="vSens"></span></label>' +
+  '<label>Lautstärke <input type="range" class="sVol" min="0" max="1" step="0.05"><span class="vVol"></span></label></div>' +
+  '<p class="hint key">Tasten (anklicken, dann neue Taste drücken): Atem <span class="bind" data-k="breath"></span> · Spektiv <span class="bind" data-k="spot"></span> · Ton <span class="bind" data-k="mute"></span> · Verstellung zurücksetzen <span class="bind" data-k="reset"></span></p>';
+let bindWaiting = null, bindShow = null;                // die Taste, die gerade neu belegt wird
+window.addEventListener('keydown', e => {               // fängt die nächste Taste ab, bevor Menü oder Spiel sie deuten
+  if (!bindWaiting) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (e.code !== 'Escape') { CFG.keys[bindWaiting] = e.code; saveCfg(); }
+  bindWaiting = null; if (bindShow) bindShow();
+}, true);
+function bindSettings(root, onChange) {
+  const sens = root.querySelector('.sSens'); bindWaiting = null; bindShow = null;
+  if (!sens) return;
+  const vol = root.querySelector('.sVol'), binds = [...root.querySelectorAll('.bind')];
+  const show = bindShow = () => {
+    sens.value = CFG.sens; vol.value = CFG.vol; root.querySelector('.vSens').textContent = Math.round(CFG.sens * 100) + ' %'; root.querySelector('.vVol').textContent = Math.round(CFG.vol * 100) + ' %';
+    for (const b of binds) b.textContent = tx(bindWaiting === b.dataset.k ? 'Taste drücken …' : keyName(CFG.keys[b.dataset.k]));
+  };
+  sens.addEventListener('input', () => { CFG.sens = +sens.value; saveCfg(); show(); });
+  vol.addEventListener('input', () => { CFG.vol = +vol.value; saveCfg(); show(); if (onChange) onChange(); });
+  for (const e of [root.querySelector('.set'), ...binds]) e.addEventListener('click', ev => ev.stopPropagation());   // ein Klick hier setzt das Spiel nicht fort
+  for (const b of binds) b.addEventListener('click', () => { bindWaiting = b.dataset.k; show(); });
+  show();
+}
 // Gewehre: je Version zwei Kaliber. drop: Strich Kugelfall je 100 m über 100 m, wind: Strich Abdrift je 1 m/s und 100 m,
 // recoil und cal: Stärke von Rückstoss und Knall im Verhältnis zum ersten Gewehr. Das Modell im Bild bleibt dasselbe.
 const RIFLES = {
   1: [{ name: 'Kleinkaliber .22', drop: 5, wind: 0.5, recoil: 1, cal: 1 }, { name: 'Matchgewehr .223', drop: 2, wind: 0.2, recoil: 1.8, cal: 1.6 }],
   2: [{ name: '7,62 mm', drop: 1, wind: 0.1, recoil: 1, cal: 1 }, { name: '.338 Magnum', drop: 0.7, wind: 0.06, recoil: 1.4, cal: 1.25 }],
 };
+// Das zweite Gewehr jeder Version bekommt ein eigenes Aussehen: derselbe Verschluss, aber anderer Schaft, schwerer Lauf
+// mit Mündungsbremse und Anbauteile. tint färbt die Materialien, deren Name zu test passt; parts sind Zusatzteile im
+// Koordinatensystem des Modells (Lauf entlang -z): [Radius vorn, Radius hinten, Länge, z der Mitte, y] oder Quader [b, h, t, x, y, z, Drehung um x].
+const RIFLE_LOOK = {
+  1: { test: /^Stock/, tint: 0x4b5562, y: -0.2, steel: [[0.0125, 0.0125, 0.50, -0.80, -0.2], [0.0165, 0.0165, 0.07, -1.085, -0.2], [0.021, 0.021, 0.10, -0.755, -0.154]],
+       boxes: [[0.034, 0.03, 0.15, 0, -0.2, -0.17, 0, 0x2a2c30], [0.03, 0.012, 0.3, 0, -0.262, -0.58, 0, 0x2a2c30]] },
+  2: { test: /rifle_7_62$/, tint: 0x66705a, y: -0.214, steel: [[0.0118, 0.0118, 0.52, -1.0, -0.214], [0.019, 0.019, 0.085, -1.29, -0.214]],
+       boxes: [[0.012, 0.012, 0.3, -0.03, -0.268, -0.88, 0.1, 0x202226], [0.012, 0.012, 0.3, 0.03, -0.268, -0.88, 0.1, 0x202226], [0.07, 0.02, 0.03, 0, -0.25, -0.745, 0, 0x202226]] },
+};
+function dressRifle(model, v) {
+  if (!RIFLE_IDX) return;
+  const look = RIFLE_LOOK[v === 1 ? 1 : 2];
+  model.traverse(o => { if (o.isMesh && o.material && look.test.test(o.material.name)) { o.material = o.material.clone(); o.material.color.set(look.tint); } });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x1d1f23, roughness: 0.42, metalness: 0.85 });
+  for (const [r1, r2, len, z, y] of look.steel) { const c = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, len, 14), steel); c.rotation.x = -Math.PI / 2; c.position.set(0, y, z); model.add(c); }
+  for (const [w, h, d, x, y, z, rx, col] of look.boxes) { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: col, roughness: 0.7, metalness: 0.3 })); b.position.set(x, y, z); b.rotation.x = rx; model.add(b); }
+}
 let RIFLE_IDX = 0;                                      // die Versionswahl setzt das gewählte Gewehr vor dem Start
 const rifleOf = v => RIFLES[v === 1 ? 1 : 2][RIFLE_IDX];
 // Sprache: Deutsch oder Englisch. Gewählt im Menü (gespeichert), sonst nach der Sprache des Browsers; ?lang=en erzwingt sie.
@@ -332,6 +375,7 @@ const EN = [
   ["Bestenliste", "Leaderboard"],
   ["Treffer", "hits"],
   ["Noch kein Rekord", "No best score yet"],
+  ["Rekord je nach Wetter", "Best score depends on the weather"],
   ["Neuer Rekord.", "New best."],
   ["Ausatmen. Nochmal.", "Breathe out. Again."],
   ["Schussbild", "Shot chart"],
@@ -717,7 +761,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 // Rekord und Bestenliste liegen je Version (base) und Modus im Browser; die Serie behält den bisherigen Schlüssel
-const bestKey = base => base + (MODE_KEY === 'serie' ? '' : '_' + MODE_KEY) + (RIFLE_IDX ? '_r' + RIFLE_IDX : '');   // auch je Gewehr getrennt
+const bestKey = base => base + (MODE_KEY === 'serie' ? '' : '_' + MODE_KEY) + (RIFLE_IDX ? '_r' + RIFLE_IDX : '') + (MOOD.key === 'klar' ? '' : '_' + MOOD.key);   // je Modus, Gewehr und Wetter getrennt
 function loadBoard(base) { const b = store.get(bestKey(base) + '_board'); return Array.isArray(b) ? b : []; }
 // Beim Start einer Version: ein Rekord aus der Zeit vor der Bestenliste wird ihr erster Eintrag
 function seedBoard(base, best) { if (best.score && !Array.isArray(store.get(bestKey(base) + '_board'))) store.set(bestKey(base) + '_board', [{ score: best.score, dist: best.dist }]); }
@@ -728,7 +772,7 @@ function addToBoard(base, e) {
 }
 function boardHtml(base, mark, max) {
   const b = loadBoard(base).slice(0, max); if (!b.length) return '';
-  return '<h2>Bestenliste · ' + MODE.label + '</h2><ol class="board">' + b.map((e, i) => '<li' + (i === mark ? ' class="me"' : '') + '><b>' + e.score + '</b> Punkte · ' + e.dist + ' m' +
+  return '<h2>Bestenliste · ' + MODE.label + (MOOD.key === 'klar' ? '' : ' · ' + MOOD.label) + '</h2><ol class="board">' + b.map((e, i) => '<li' + (i === mark ? ' class="me"' : '') + '><b>' + e.score + '</b> Punkte · ' + e.dist + ' m' +
     (e.shots ? ' · ' + e.hits + '/' + e.shots + ' Treffer' : '') + (e.name ? ' · ' + e.name : '') + (e.date ? ' · ' + e.date : '') + '</li>').join('') + '</ol>';
 }
 function boardEntry(S) {
@@ -738,7 +782,24 @@ function boardEntry(S) {
 // Klappziele: drei runde, weiss gestrichene Stahlplatten auf Pfosten. Eine getroffene Platte klappt am Fuss nach
 // hinten um und bleibt liegen, bis alle drei gefallen sind.
 function makePlateRack(scene) {
-  const paint = new THREE.MeshStandardMaterial({ color: 0xe9e7e0, roughness: 0.55, metalness: 0.15 });
+  // Weisse Farbe mit Gebrauchsspuren: graue Bleispritzer alter Treffer, am Rand abgeplatzte Farbe und etwas Rost
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  { const x = cv.getContext('2d'); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    x.fillStyle = '#e8e5dc'; x.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 260; i++) { x.fillStyle = 'rgba(' + (rnd() < 0.5 ? '120,112,98' : '255,255,250') + ',' + (0.03 + rnd() * 0.05) + ')'; x.beginPath(); x.arc(rnd() * 256, rnd() * 256, 4 + rnd() * 22, 0, 6.3); x.fill(); }
+    for (let i = 0; i < 26; i++) {                      // Rand: Rost und blanker Stahl, wo die Farbe abgeplatzt ist
+      const a = rnd() * 6.283, r = 118 + rnd() * 9, px = 128 + Math.cos(a) * r, py = 128 + Math.sin(a) * r;
+      x.fillStyle = rnd() < 0.45 ? 'rgba(122,72,40,0.55)' : 'rgba(86,89,94,0.8)'; x.beginPath(); x.ellipse(px, py, 3 + rnd() * 9, 2 + rnd() * 4, a + 1.57, 0, 6.3); x.fill();
+    }
+    for (let i = 0; i < 22; i++) {                      // alte Treffer: dunkler Krater mit grauem Bleihof
+      const a = rnd() * 6.283, r = Math.sqrt(rnd()) * 100, px = 128 + Math.cos(a) * r, py = 128 + Math.sin(a) * r, q = 3 + rnd() * 4.5;
+      const g = x.createRadialGradient(px, py, 0, px, py, q * 2.6); g.addColorStop(0, 'rgba(70,72,76,0.95)'); g.addColorStop(0.35, 'rgba(120,122,126,0.6)'); g.addColorStop(1, 'rgba(150,150,150,0)');
+      x.fillStyle = g; x.beginPath(); x.arc(px, py, q * 2.6, 0, 6.3); x.fill();
+      x.strokeStyle = 'rgba(95,97,100,0.35)'; x.lineWidth = 0.8; for (let k = 0; k < 5; k++) { const b = rnd() * 6.283, l = q * (1.5 + rnd() * 2.5); x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(b) * l, py + Math.sin(b) * l); x.stroke(); }
+    }
+  }
+  const worn = new THREE.CanvasTexture(cv); worn.colorSpace = THREE.SRGBColorSpace; worn.anisotropy = 4;
+  const paint = new THREE.MeshStandardMaterial({ color: 0xffffff, map: worn, roughness: 0.6, metalness: 0.1 });
   const steel = new THREE.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.6, metalness: 0.7 });
   const group = new THREE.Group(); group.visible = false; scene.add(group);
   const plates = [0, 1, 2].map(() => {
@@ -746,6 +807,7 @@ function makePlateRack(scene) {
     const foot = new THREE.Mesh(new THREE.BoxGeometry(1, 0.07, 0.5), steel); foot.position.y = 0.035; base.add(foot);
     const stem = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1, 0.025), steel); hinge.add(stem);
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.022, 36), [steel, paint, steel]); disc.rotation.x = Math.PI / 2; hinge.add(disc);
+    disc.rotation.y = group.children.length * 2.1;      // jede Platte zeigt die Spuren anders gedreht
     for (const m of [foot, stem, disc]) m.castShadow = true;
     group.add(base);
     return { base, hinge, foot, stem, disc, marks: [], t0: -1, h: 1 };
@@ -814,6 +876,7 @@ const MOODS = {
   nebel: { label: 'Nebel', sky: 'sky_fog.jpg', sunU: 0.634, el: 43.9, sun: 0xfff4e4, sunI: 1.0, skyC: 0xe3e8ee, groundC: 0x8c8573, hemiI: 1.7, fillI: 0.5, env: 0.6, haze: '#d2d5da', fog: 0.14, mirage: 0.2, windF: 0.4, v0: 0.99, effect: 'Fast windstill. Die kalte Luft bremst leicht: Die Kugel fällt etwa 2 % stärker.' },
 };
 const weather = () => MODE.intro ? MOODS.klar : MOOD;   // in der Einführung gelten die Faustregeln genau
+for (const k in MOODS) MOODS[k].key = k;
 let MOOD = MOODS.klar;
 // Wintertal: dieselben Stimmungen bei Kälte. Schnee wirft mehr Licht zurück, die kalte Luft bremst die Kugel, der Wind
 // ist stärker, aus Regen wird Schneefall, und der klare Tag bekommt einen Winterhimmel.
@@ -833,6 +896,10 @@ function moodSun(defaultAz) {
 // Dunst je Level: bei Regen und Nebel reicht die Sicht weniger weit, das Ziel bleibt aber erkennbar
 function moodFog(fog, near, far, dist) { fog.near = near * MOOD.fog; fog.far = Math.max(far * MOOD.fog, dist * 2.2); }
 // Regen: Striche in einem Kasten um die Kamera, die fallen, vom Seitenwind schräg gestellt werden und oben wieder eintreten
+// Durchs Zielfernrohr sieht man nicht die Tropfen vor der Mündung, sondern die im Bildausschnitt weiter vorn:
+// Das Regenfeld rückt in Blickrichtung um so viel vor, dass sie so gross erscheinen wie mit blossem Auge auf wenige Meter.
+const rainFwd = new THREE.Vector3();
+function rainAhead(rain, cam, zoom) { cam.getWorldDirection(rainFwd); rain.position.addScaledVector(rainFwd, 3.5 * zoom); }
 function makeRain(scene, snow) {
   if (snow) {                                           // Schneefall: weiche Flocken, die langsam fallen und im Wind treiben
     const N = LOW ? 900 : 2400, R = 14, H = 12, p = new Float32Array(N * 3);
@@ -945,11 +1012,11 @@ function polarTerrain(maxR, S, heightAt, colourAt) {
 
 // Ersetzt die Platzhalter-Bäume old durch Tannen: gekreuzte Flächen mit einem gerenderten Bild (drei Tannen nebeneinander
 // in firs.webp). Das Bild ist schon weich beleuchtet; die Flächen nehmen kein Licht an, sonst wäre jede zweite dunkel.
-let FIRS_FILE = 'firs.webp';                             // im Wintertal das bereifte Bild
+let FIRS_FILE = 'firs.webp', FIRS_GAIN = 2;               // im Wintertal das verschneite Bild, das nicht aufgehellt wird
 function loadFirs(scene, old, adjust) {
   new THREE.TextureLoader().load('assets/real/' + FIRS_FILE, tex => {
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-    const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.35, side: THREE.DoubleSide, color: new THREE.Color().setScalar(2) });   // aufgehellt, das Bild ist dunkel gerendert
+    const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.35, side: THREE.DoubleSide, color: new THREE.Color().setScalar(FIRS_GAIN) });   // aufgehellt, das Bild ist dunkel gerendert
     swapInstanced(scene, old, [0, 1, 2].map(v => new THREE.Mesh(crossedPlanes(v / 3, (v + 1) / 3, 1.25, 1.3), mat)), adjust);
   });
 }
@@ -1344,7 +1411,7 @@ function startClassic() {
     const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.3, 10), dark); tube.rotation.x = Math.PI / 2; tube.position.set(0, -0.155, -0.62);
     rifle.add(barrel, body, tube);
     scene.add(rifle);
-    loadModel('rifle_smallbore', make => { const m = make(); m.position.z = -0.25; rifle.clear(); rifle.add(m); bolt = makeBolt(m, n => n.includes('Bolt'), 0, -0.2, 1.1, 0.04); });   // Kleinkalibergewehr
+    loadModel('rifle_smallbore', make => { const m = make(); dressRifle(m, 1); m.position.z = -0.25; rifle.clear(); rifle.add(m); bolt = makeBolt(m, n => n.includes('Bolt'), 0, -0.2, 1.1, 0.04); });   // Kleinkalibergewehr
   }
   const rest = makeRest(rifle, cam, new THREE.Vector3(0, 0, 0), 0, new THREE.Vector3(0, -0.25, -0.88), new THREE.Vector3(0, EYE - 0.253, -0.88));
   {
@@ -1717,7 +1784,7 @@ function startClassic() {
         boardHtml(BASE, -1, 5) +
         '<div class="go">' + TAP + ' zum Start</div>';
     } else if (mode === 'pause') {
-      p.innerHTML = '<h1>Pause</h1><p class="sub">' + MODE.label + ' · Stufe ' + S.level + ' · ' + L.dist + ' m</p>' + rules + '<div class="go">' + TAP + ' zum Fortsetzen</div>';
+      p.innerHTML = '<h1>Pause</h1><p class="sub">' + MODE.label + ' · Stufe ' + S.level + ' · ' + L.dist + ' m</p>' + rules + settingsHtml() + '<div class="go">' + TAP + ' zum Fortsetzen</div>';
     } else if (S.introDone) {
       p.innerHTML = '<h1>Einführung geschafft</h1><p class="sub">Du kennst jetzt Kugelfall und Wind.</p>' + rules +
         '<h2>Wie es weitergeht</h2><ul>' + MODE.rules + '</ul><div class="go">' + TAP + ' für die erste Serie</div>';
@@ -1729,6 +1796,7 @@ function startClassic() {
         '<div class="go">' + TAP + ' für eine neue Serie</div>';
     }
     if (LANG === 'en') p.innerHTML = tx(p.innerHTML);
+    bindSettings(p, () => { if (master) master.gain.value = muted ? 0 : CFG.vol; });
     $('overlay').style.display = 'flex'; overlayAt = performance.now();
     document.body.classList.remove('playing');
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();   // sonst gehen Klicks nicht an das Overlay
@@ -1769,7 +1837,7 @@ function startClassic() {
     if (Math.abs(mx) > 250 || Math.abs(my) > 250) return;   // Ausreisser mancher Browser bei Pointer Lock
     const sens = 0.0022 * (cam.fov / BASE_FOV) * (S.scoped ? 0.6 : 1);
     S.yaw = clamp(S.yaw - mx * sens, -0.7, 0.7);
-    S.pitch = clamp(S.pitch - my * sens, -0.2, 0.4);
+    S.pitch = clamp(S.pitch - my * sens, -0.09, 0.4);   // nicht tiefer: sonst hebt sich der Kolben des aufgelegten Gewehrs vors Auge
   }
   document.addEventListener('mousedown', e => {
     if (S.state !== 'playing' || touch.recent()) return;
@@ -1906,7 +1974,7 @@ function startClassic() {
     const active = inCam ? camB : cam;
     sky.position.copy(active.position);
     if (tracer.visible) tracer.scale.setScalar(Math.max(0.02, active.position.distanceTo(tracer.position) * (inCam ? 0.012 : 0.0007)));
-    if (rain) { rain.visible = !scopeOn; if (!scopeOn) rain.userData.update(dt, active.position, windAt(S.gameTime)); }   // durchs Zielfernrohr sieht man die nahen Tropfen nicht
+    if (rain) { rain.userData.update(dt, active.position, windAt(S.gameTime)); if (scopeOn) rainAhead(rain, cam, ZOOMS[S.zi]); }
     if (scopeOn) { const W = window.innerWidth, H = window.innerHeight; scopePass(scene, cam, 0, 0, W, H, Math.min(W, H) * 0.47, MIRAGE * Math.min(L.dist, 1500) / 1000, now / 1000); }
     else { renderer.setViewport(0, 0, window.innerWidth, window.innerHeight); renderer.render(scene, active); }
     spotAt.set(target.position.x, target.position.y + TARGET_H, target.position.z);
@@ -2159,7 +2227,7 @@ function startValley(site) {
     cyl(0.02, 0.02, 0.36, -0.55, -0.13, dark); cyl(0.03, 0.022, 0.12, -0.78, -0.13, dark); cyl(0.024, 0.026, 0.08, -0.35, -0.13, dark);
     const tur = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.035, 10), dark); tur.position.set(0, -0.1, -0.56); rifle.add(tur);
     scene.add(rifle);
-    loadModel('rifle', make => { const m = make(); rifle.clear(); rifle.add(m); bolt = makeBolt(m, n => /_bolt_[ab]/.test(n), 0.002, -0.214, 1.2, 0.07); });
+    loadModel('rifle', make => { const m = make(); dressRifle(m, 2); rifle.clear(); rifle.add(m); bolt = makeBolt(m, n => /_bolt_[ab]/.test(n), 0.002, -0.214, 1.2, 0.07); });
   }
   const rest = makeRest(rifle, cam, new THREE.Vector3(0.12, -0.07, 0), 0.05, new THREE.Vector3(0, -0.252, -0.63), new THREE.Vector3(0.08, EYE_Y - 0.381, -0.81));   // etwas tiefer, weil der Blick ins Tal leicht nach unten geht
 
@@ -2591,7 +2659,7 @@ function startValley(site) {
         boardHtml(BASE, -1, 5) +
         '<div class="go">' + TAP + ' zum Start</div>';
     } else if (mode === 'pause') {
-      p.innerHTML = '<h1>Pause</h1><p class="sub">' + MODE.label + ' · Stufe ' + S.level + ' · ' + L.dist + ' m</p>' + rules + '<div class="go">' + TAP + ' zum Fortsetzen</div>';
+      p.innerHTML = '<h1>Pause</h1><p class="sub">' + MODE.label + ' · Stufe ' + S.level + ' · ' + L.dist + ' m</p>' + rules + settingsHtml() + '<div class="go">' + TAP + ' zum Fortsetzen</div>';
     } else if (S.introDone) {
       p.innerHTML = '<h1>Einführung geschafft</h1><p class="sub">Du kennst jetzt Kugelfall und Wind.</p>' + rules +
         '<h2>Wie es weitergeht</h2><ul>' + MODE.rules + '</ul><div class="go">' + TAP + ' für die erste Serie</div>';
@@ -2603,6 +2671,7 @@ function startValley(site) {
         '<div class="go">' + TAP + ' für eine neue Serie</div>';
     }
     if (LANG === 'en') p.innerHTML = tx(p.innerHTML);
+    bindSettings(p, () => { if (master) master.gain.value = muted ? 0 : CFG.vol; });
     $('overlay').style.display = 'flex'; overlayAt = performance.now();
     document.body.classList.remove('playing');
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();   // sonst gehen Klicks nicht an das Overlay
@@ -2823,7 +2892,7 @@ function startValley(site) {
     if (rain) { rain.visible = true; rain.userData.update(dt, active.position, windAt(S.gameTime)); }
     renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); renderer.clear();
     renderer.render(scene, active);
-    if (rain) rain.visible = false;                      // durchs Zielfernrohr sieht man die nahen Tropfen nicht
+    if (rain) { rain.visible = scopeOn; if (scopeOn) rainAhead(rain, camZ, ZOOMS[S.zi]); }
     if (scopeOn) {
       // vergrössertes Bild nur im Quadrat um das Zielfernrohr; die Ecken deckt der Tubus ab
       const x = W / 2 - scopeR, y = H / 2 - scopeR, s = scopeR * 2;
@@ -2847,7 +2916,10 @@ function startValley(site) {
 {
   const el = id => document.getElementById(id);
   let started = false;
-  const record = base => { const b = store.get(bestKey(base)); return b && b.score ? 'Rekord: ' + b.score + ' Punkte · ' + b.dist + ' m' : 'Noch kein Rekord'; };
+  // Wetter: gilt für das nächste Spiel; «zufällig» wählt beim Start eine der Stimmungen. Rekord und Bestenliste gelten je Wetter.
+  const moodKeys = [...Object.keys(MOODS), 'zufall'];
+  let moodKey = 'klar'; try { const k = localStorage.getItem('zenSniperWeather'); if (moodKeys.includes(k)) moodKey = k; } catch (e) {}
+  const record = base => { if (moodKey === 'zufall') return 'Rekord je nach Wetter'; MOOD = MOODS[moodKey]; const b = store.get(bestKey(base)); return b && b.score ? 'Rekord: ' + b.score + ' Punkte · ' + b.dist + ' m' : 'Noch kein Rekord'; };
   el('panel').innerHTML = '<h1>Zen Sniper</h1><p class="sub">Welche Version möchtest du spielen?</p><div class="choices">' +
     '<div class="choice" data-v="1"><h3>Version 1</h3><div class="name">Schiessstand</div><p>Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor. Lädt rund 5 MB.</p><p class="rec">Gewehr: <span class="rifle" id="rifle1"></span></p><p class="rec" id="rec1"></p></div>' +
     '<div class="choice" data-v="2"><h3>Version 2</h3><div class="name">Bergtal</div><p>Tal mit Bergen und See in realistischer Grafik. Kugelfall wie bei einem echten Gewehr, Ziele bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. Lädt rund 6 MB.</p><p class="rec">Gewehr: <span class="rifle" id="rifle2"></span></p><p class="rec" id="rec2"></p></div>' +
@@ -2856,26 +2928,12 @@ function startValley(site) {
     '<p class="hint">Modus: <span id="mode"></span><span class="key"> (Taste S)</span> · Name für die Bestenliste: <span id="player"></span><span class="key"> (Taste N)</span></p>' +
     '<p class="hint">Wetter: <span id="mood"></span><span class="key"> (Taste W)</span>. Ändert Licht und Sicht, bei Abend, Regen und Nebel auch Wind und Kugelfall.</p>' +
     '<p class="hint">Grafik: <span id="quality"></span><span class="key"> (Taste G)</span>. «Niedrig» für schwächere Rechner. · Sprache: <span id="lang"></span><span class="key"> (Taste L)</span></p>' +
-    '<div class="set"><label>Empfindlichkeit <input type="range" id="sSens" min="0.3" max="2.5" step="0.05"><span id="vSens"></span></label>' +
-    '<label>Lautstärke <input type="range" id="sVol" min="0" max="1" step="0.05"><span id="vVol"></span></label></div>' +
-    '<p class="hint key">Tasten (anklicken, dann neue Taste drücken): Atem <span class="bind" data-k="breath"></span> · Spektiv <span class="bind" data-k="spot"></span> · Ton <span class="bind" data-k="mute"></span> · Verstellung zurücksetzen <span class="bind" data-k="reset"></span></p>';
+    settingsHtml();
   if (LANG === 'en') el('panel').innerHTML = tx(el('panel').innerHTML);
+  bindSettings(el('panel'));
   el('lang').textContent = LANG === 'en' ? 'English' : 'Deutsch';
   const nextLang = () => { try { localStorage.setItem('zenSniperLang', LANG === 'en' ? 'de' : 'en'); } catch (e) {} location.replace(location.pathname); };   // ohne ?lang=, sonst bliebe die alte Sprache
   el('lang').addEventListener('click', e => { e.stopPropagation(); nextLang(); });
-  // Einstellungen: Regler und Tastenbelegung
-  { const sens = el('sSens'), vol = el('sVol'), binds = [...el('panel').querySelectorAll('.bind')]; let waiting = null;
-    const show = () => { sens.value = CFG.sens; vol.value = CFG.vol; el('vSens').textContent = Math.round(CFG.sens * 100) + ' %'; el('vVol').textContent = Math.round(CFG.vol * 100) + ' %';
-      for (const b of binds) b.textContent = tx(waiting === b.dataset.k ? 'Taste drücken …' : keyName(CFG.keys[b.dataset.k])); };
-    sens.addEventListener('input', () => { CFG.sens = +sens.value; saveCfg(); show(); }); vol.addEventListener('input', () => { CFG.vol = +vol.value; saveCfg(); show(); });
-    for (const b of binds) b.addEventListener('click', e => { e.stopPropagation(); waiting = b.dataset.k; show(); });
-    window.addEventListener('keydown', e => {            // fängt die nächste Taste ab, bevor das Menü sie deutet
-      if (!waiting || started) return;
-      e.preventDefault(); e.stopImmediatePropagation();
-      if (e.code !== 'Escape') { CFG.keys[waiting] = e.code; saveCfg(); }
-      waiting = null; show();
-    }, true);
-    show(); }
   // Gewehr: je Version zwei Kaliber, Rekord und Bestenliste sind je Gewehr getrennt
   { const k = store.get('zenSniperRifle'); if (k === 1) RIFLE_IDX = 1; }
   const showRifle = () => { for (const v of [1, 2, 3]) el('rifle' + v).textContent = tx(rifleOf(v).name); };
@@ -2893,10 +2951,8 @@ function startValley(site) {
   el('mode').addEventListener('click', e => { e.stopPropagation(); nextMode(); });
   el('player').addEventListener('click', e => { e.stopPropagation(); askPlayer(); });
   // Wetter: gilt für das nächste Spiel; «zufällig» wählt beim Start eine der Stimmungen
-  const moodKeys = [...Object.keys(MOODS), 'zufall'];
-  let moodKey = 'klar'; try { const k = localStorage.getItem('zenSniperWeather'); if (moodKeys.includes(k)) moodKey = k; } catch (e) {}
   const showMood = () => { el('mood').textContent = tx(moodKey === 'zufall' ? 'zufällig' : MOODS[moodKey].label); };
-  const nextMood = () => { moodKey = moodKeys[(moodKeys.indexOf(moodKey) + 1) % moodKeys.length]; try { localStorage.setItem('zenSniperWeather', moodKey); } catch (e) {} showMood(); };
+  const nextMood = () => { moodKey = moodKeys[(moodKeys.indexOf(moodKey) + 1) % moodKeys.length]; try { localStorage.setItem('zenSniperWeather', moodKey); } catch (e) {} showMood(); showMode(); };
   showMood();
   el('mood').addEventListener('click', e => { e.stopPropagation(); nextMood(); });
   el('ad').addEventListener('click', e => e.stopPropagation());   // der Link soll das Spiel nicht starten oder fortsetzen
@@ -2912,7 +2968,7 @@ function startValley(site) {
     el('overlay').style.cursor = 'pointer';
     el('panel').innerHTML = tx('<h1>Zen Sniper</h1><p class="sub">Lädt …</p>');
     el('switch').style.display = 'block';
-    if (v === 3) { MOOD = winterMood(MOOD); FIRS_FILE = 'firs_snow.webp'; }
+    if (v === 3) { MOOD = winterMood(MOOD); FIRS_FILE = 'firs_snow.webp'; FIRS_GAIN = 1.05; }
     if (v === 1) startClassic(); else startValley(v === 3 ? 'winter' : '');
   }
   el('panel').addEventListener('click', e => {
