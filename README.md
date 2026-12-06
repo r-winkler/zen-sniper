@@ -28,7 +28,9 @@ Im Menü wählst du mit der Taste S den Spielmodus:
 
 Jede Version führt je Modus eine Bestenliste mit den zehn besten Ergebnissen. Sie liegt nur im Browser (localStorage); mit der Taste N gibst du einen Namen für die Einträge an.
 
-Im Menü wählst du mit der Taste W das Wetter: klar, Abend, Regen, Nebel oder zufällig. Es ändert Himmel, Licht, Sichtweite, Luftflimmern und Geräusche, die Flugbahn bleibt gleich.
+Im Menü wählst du mit der Taste W das Wetter: klar, Abend, Regen, Nebel oder zufällig. Es ändert Himmel, Licht, Sichtweite, Luftflimmern und Geräusche und wirkt leicht auf den Schuss: Am Abend ist der Wind rund ein Drittel schwächer, bei Nebel fast still, bei Regen ein Drittel stärker und immer böig. In der kalten Luft von Regen und Nebel fällt die Kugel 2 bis 3 % stärker. In der Einführung gelten immer die Werte des klaren Tages.
+
+Mit der Taste F (am Handy «SP») schaust du durch das Spektiv: 25-fache Vergrösserung auf das Ziel, ohne Schwanken, zum Beobachten von Einschlägen, Flugbahn und Windsack. Maus oder Finger schwenken es, das Mausrad ändert die Vergrösserung (15- bis 60-fach). Ein Klick auf Feuer führt zurück ans Gewehr.
 
 ## So wird gespielt
 

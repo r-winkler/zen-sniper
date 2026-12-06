@@ -99,6 +99,9 @@
   #lesson b { font-weight: 500; color: #f0d9a0; } #lesson i { opacity: .65; font-size: 12px; }
   body:not(.playing) #lesson { display: none !important; }
   body.touch #lesson { left: calc(50% + 30px); top: 6px; width: 250px; padding: 6px 10px; font-size: 11px; line-height: 1.35; } body.touch #lesson i { display: none; }
+  #spot { display: none; position: fixed; inset: 0; pointer-events: none; }
+  #spotLabel { position: absolute; left: 50%; bottom: 5%; transform: translateX(-50%); font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: #e9e4d6; opacity: .8; text-shadow: 0 1px 3px #000; }
+  #tSpot { right: calc(max(18px, env(safe-area-inset-right)) + 104px); bottom: 88px; width: 50px; height: 50px; }
   #quality, #mood, #mode, #player { cursor: pointer; text-decoration: underline; }
   #ad { position: absolute; bottom: 24px; right: 26px; font-size: 12px; letter-spacing: .06em; color: #e9e4d6; opacity: .7; text-decoration: none; cursor: pointer; }
   body:not(.playing) #hud .br { visibility: hidden; }   /* sonst liegt der Link auf der Anzeige unten rechts */
@@ -121,6 +124,7 @@
 <div id="blur"></div>
 <svg id="scope" xmlns="http://www.w3.org/2000/svg"></svg>
 
+<div id="spot"><div id="spotLabel"></div></div>
 <div id="hud">
   <div class="box tl">
     <div class="lbl">Distanz</div><div class="val" id="hDist">100 m</div>
@@ -152,6 +156,7 @@
   <button id="tBreath">Atem</button>
   <div id="tDial"><button data-k="ArrowUp" style="left:43px;top:0">▲</button><button data-k="ArrowLeft" style="left:0;top:43px">◀</button><button data-k="KeyX" style="left:43px;top:43px">0</button><button data-k="ArrowRight" style="left:86px;top:43px">▶</button><button data-k="ArrowDown" style="left:43px;top:86px">▼</button></div>
   <button id="tZoom">Zoom</button>
+  <button id="tSpot">SP</button>
   <button id="tScope">ZF</button>
   <button id="tFire">Feuer</button>
 </div>
@@ -200,7 +205,7 @@ const LOW = (() => { try { const q = localStorage.getItem('zenSniperQuality'); r
 // recent() meldet, ob gerade ein Finger im Spiel war; dann werden die nachgeahmten Mausereignisse des Browsers übergangen.
 const TAP = TOUCH ? 'Tippen' : 'Klicken';
 const touchHelp = dial => '<h2>Steuerung</h2><ul><li>Auf dem Bild wischen: zielen · <b>Feuer</b>: schiessen</li><li><b>ZF</b>: Zielfernrohr ein und aus · <b>Zoom</b>: Vergrösserung wechseln</li><li><b>Atem</b> gedrückt halten: ruhiger zielen · <b>II</b>: Pause</li>' +
-  (dial ? '<li>Pfeiltasten links: Höhe und Seite am Zielfernrohr verstellen, <b>0</b> setzt zurück</li>' : '') + '</ul>';
+  '<li><b>SP</b>: Spektiv zum Beobachten von Ziel, Einschlägen und Windsack</li>' + (dial ? '<li>Pfeiltasten links: Höhe und Seite am Zielfernrohr verstellen, <b>0</b> setzt zurück</li>' : '') + '</ul>';
 function setupTouch(g) {
   let last = -1e9, aimId = null, ax = 0, ay = 0;
   const box = document.getElementById('touch'), canvas = document.getElementById('c'), el = id => document.getElementById(id);
@@ -219,13 +224,14 @@ function setupTouch(g) {
     b.addEventListener('mousedown', e => e.stopPropagation());   // ein Mausklick auf die Taste soll nicht zugleich schiessen
   };
   press(el('tFire'), () => g.fire());
-  press(el('tScope'), () => { if (g.S.state === 'playing') g.S.scoped = !g.S.scoped; });
-  press(el('tZoom'), () => { g.S.zi = (g.S.zi + 1) % g.zooms; });
+  press(el('tScope'), () => { if (g.S.state === 'playing') { g.S.scoped = !g.S.scoped; g.S.spot = false; } });
+  press(el('tSpot'), () => { if (g.S.state === 'playing') g.spot(); });
+  press(el('tZoom'), () => { if (g.S.spot) g.S.spotZoom = g.S.spotZoom >= 40 ? 15 : g.S.spotZoom >= 25 ? 40 : 25; else g.S.zi = (g.S.zi + 1) % g.zooms; });
   press(el('tBreath'), () => key('keydown', 'Space'), () => key('keyup', 'Space'));
   press(el('tPause'), () => g.pause());
   for (const b of el('tDial').children) press(b, () => key('keydown', b.dataset.k));
   box.classList.toggle('dial', !!g.dial);
-  setInterval(() => box.classList.toggle('scoped', !!g.S.scoped), 120);
+  setInterval(() => box.classList.toggle('scoped', !!(g.S.scoped || g.S.spot)), 120);
   // Vollbild im Querformat, wo der Browser es erlaubt (auf dem iPhone nicht)
   el('overlay').addEventListener('click', () => {
     if (!document.body.classList.contains('touch') || document.fullscreenElement) return;
@@ -261,6 +267,40 @@ function watchFps(now, playing) {
 //   x, y, w, h   Rechteck auf dem Bildschirm in CSS-Pixeln (y von unten)
 //   radius       Radius des Zielfernrohr-Kreises in CSS-Pixeln, der Kreis liegt mittig im Rechteck
 //   mirage       Stärke des Flimmerns als Winkel in Radiant; cam.fov rechnet ihn in Bildanteile um
+// Spektiv: starkes Beobachtungsfernrohr auf dem Stativ, auf das Ziel gerichtet und ohne Schwanken. Maus oder Finger
+// schwenken es ein Stück, das Mausrad ändert die Vergrösserung. Geschossen wird damit nicht.
+function makeSpotter(scopePass, far) {
+  const cam = new THREE.PerspectiveCamera(2, 1, 2, far); cam.rotation.order = 'YXZ';
+  const el = document.getElementById('spot'), label = document.getElementById('spotLabel');
+  let key = '';
+  return {
+    toggle(S) { S.spot = !S.spot; if (S.spot) { S.scoped = false; S.spotYaw = S.spotPitch = 0; S.spotZoom = S.spotZoom || 25; } },
+    look(S, mx, my) {
+      const k = 0.0022 * 0.6 / S.spotZoom;
+      S.spotYaw = Math.max(-0.15, Math.min(0.15, S.spotYaw - mx * k)); S.spotPitch = Math.max(-0.08, Math.min(0.08, S.spotPitch - my * k));
+    },
+    zoom(S, dir) { S.spotZoom = Math.max(15, Math.min(60, S.spotZoom * (dir > 0 ? 1.25 : 0.8))); },
+    // on: Spektiv offen; origin: Auge des Schützen; target: Zielmitte; hide: Objekt, das im Spektiv nicht erscheinen soll (Regen)
+    frame(on, S, origin, target, mirage, time, hide) {
+      el.style.display = on ? 'block' : 'none';
+      document.getElementById('dot').style.visibility = on ? 'hidden' : '';
+      if (!on) return;
+      const W = window.innerWidth, H = window.innerHeight, R = Math.round(Math.min(W, H) * 0.47), k = W + 'x' + H + ':' + Math.round(S.spotZoom);
+      if (k !== key) {
+        key = k; el.style.background = 'radial-gradient(circle ' + R + 'px at 50% 50%, transparent ' + (R - 2) + 'px, #050505 ' + R + 'px)';
+        label.textContent = 'Spektiv ' + Math.round(S.spotZoom) + '×';
+      }
+      cam.position.set(origin.x + 0.45, origin.y + 0.05, origin.z - 0.5);
+      const dx = target.x - cam.position.x, dy = target.y - cam.position.y, dz = target.z - cam.position.z;
+      cam.rotation.set(Math.atan2(dy, Math.hypot(dx, dz)) + S.spotPitch, Math.atan2(-dx, -dz) + S.spotYaw, 0);
+      cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(55) / 2) / S.spotZoom)); cam.aspect = W / H; cam.updateProjectionMatrix();
+      const was = hide && hide.visible; if (hide) hide.visible = false;
+      scopePass(SPOT_SCENE.scene, cam, 0, 0, W, H, R, mirage, time);
+      if (hide) hide.visible = was;
+    },
+  };
+}
+const SPOT_SCENE = { scene: null };                     // die Szene der gestarteten Version
 function makeScopePass(renderer) {
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: LOW ? 0 : 4 });
   const mat = new THREE.ShaderMaterial({
@@ -466,12 +506,15 @@ const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStar
 //   sunU, el   wo die Sonne im Foto steht: Anteil der Bildbreite und Höhe über dem Horizont in Grad
 //   az         Richtung, aus der die Sonne im Spiel scheint (Grad, 0 = geradeaus, positiv = rechts); ohne Angabe wie am Mittag
 //   fog        Sichtweite im Verhältnis zum klaren Tag, mirage: Stärke des Luftflimmerns im Zielfernrohr
+//   windF, gusty, v0   Wirkung auf den Schuss: Windstärke, Böen auch bei wenig Wind, Geschwindigkeit der Kugel; effect beschreibt sie im Menü
 const MOODS = {
-  klar:  { label: 'klar', sky: 'sky.jpg', sunU: 0.598, el: 42.5, sun: 0xfff1dd, sunI: 3.0, skyC: 0xcfe0ff, groundC: 0x8f7b52, hemiI: 1.5, fillI: 1.1, env: 0.55, haze: '#d3dee8', fog: 1, mirage: 1 },
-  abend: { label: 'Abend', sky: 'sky_evening.jpg', sunU: 0.62, el: 13, az: -120, sun: 0xffb673, sunI: 2.8, skyC: 0xaec2ea, groundC: 0x75634c, hemiI: 0.85, fillI: 0.35, env: 0.5, haze: '#a9b4b8', fog: 1, mirage: 0.4 },
-  regen: { label: 'Regen', sky: 'sky_rain.jpg', sunU: 0.587, el: 50, sun: 0xdfe6ee, sunI: 0.55, skyC: 0xc9d2de, groundC: 0x6f6a5c, hemiI: 1.5, fillI: 0.3, env: 0.6, haze: '#8a9099', fog: 0.4, mirage: 0.1, rain: true },
-  nebel: { label: 'Nebel', sky: 'sky_fog.jpg', sunU: 0.634, el: 43.9, sun: 0xfff4e4, sunI: 1.0, skyC: 0xe3e8ee, groundC: 0x8c8573, hemiI: 1.7, fillI: 0.5, env: 0.6, haze: '#d2d5da', fog: 0.14, mirage: 0.2 },
+  klar:  { label: 'klar', sky: 'sky.jpg', sunU: 0.598, el: 42.5, sun: 0xfff1dd, sunI: 3.0, skyC: 0xcfe0ff, groundC: 0x8f7b52, hemiI: 1.5, fillI: 1.1, env: 0.55, haze: '#d3dee8', fog: 1, mirage: 1, windF: 1, v0: 1 },
+  abend: { label: 'Abend', sky: 'sky_evening.jpg', sunU: 0.62, el: 13, az: -120, sun: 0xffb673, sunI: 2.8, skyC: 0xaec2ea, groundC: 0x75634c, hemiI: 0.85, fillI: 0.35, env: 0.5, haze: '#a9b4b8', fog: 1, mirage: 0.4, windF: 0.7, v0: 1, effect: 'Am Abend legt sich der Wind: rund ein Drittel schwächer.' },
+  regen: { label: 'Regen', sky: 'sky_rain.jpg', sunU: 0.587, el: 50, sun: 0xdfe6ee, sunI: 0.55, skyC: 0xc9d2de, groundC: 0x6f6a5c, hemiI: 1.5, fillI: 0.3, env: 0.6, haze: '#8a9099', fog: 0.4, mirage: 0.1, rain: true, windF: 1.3, gusty: true, v0: 0.985,
+           effect: 'Der Wind ist rund ein Drittel stärker und immer böig. Die kalte, nasse Luft bremst: Die Kugel fällt etwa 3 % stärker, auf weite Distanz etwas höher halten.' },
+  nebel: { label: 'Nebel', sky: 'sky_fog.jpg', sunU: 0.634, el: 43.9, sun: 0xfff4e4, sunI: 1.0, skyC: 0xe3e8ee, groundC: 0x8c8573, hemiI: 1.7, fillI: 0.5, env: 0.6, haze: '#d2d5da', fog: 0.14, mirage: 0.2, windF: 0.4, v0: 0.99, effect: 'Fast windstill. Die kalte Luft bremst leicht: Die Kugel fällt etwa 2 % stärker.' },
 };
+const weather = () => MODE.intro ? MOODS.klar : MOOD;   // in der Einführung gelten die Faustregeln genau
 let MOOD = MOODS.klar;                                  // die Versionswahl setzt die gewählte Stimmung vor dem Start
 // Sonnenrichtung im Spiel und der Winkel, um den das Himmelsfoto gedreht wird, damit seine Sonne dort steht
 function moodSun(defaultAz) {
@@ -1128,8 +1171,8 @@ function startClassic() {
   function setupLevel(n) {
     const p = levelParams(n);
     L.n = n; L.dist = p.dist; L.windMax = p.wind; L.amp = p.amp; L.note = p.note;
-    L.w0 = p.wind ? p.wind * (0.6 + 0.4 * Math.random()) * (Math.random() < 0.5 ? -1 : 1) : 0;
-    L.gust = p.wind >= 6; L.phase = Math.random() * 6.28;
+    L.w0 = p.wind ? p.wind * weather().windF * (0.6 + 0.4 * Math.random()) * (Math.random() < 0.5 ? -1 : 1) : 0;
+    L.gust = p.wind >= 6 || (p.wind > 0 && !!weather().gusty); L.phase = Math.random() * 6.28;
     S.level = n; S.maxDist = Math.max(S.maxDist, L.dist);
     for (const m of marks) swing.remove(m); marks.length = 0;
     for (const m of bermMarks) scene.remove(m); bermMarks.length = 0;
@@ -1149,7 +1192,7 @@ function startClassic() {
 
   function newGame() {
     S.yaw = S.pitch = aim.yaw = aim.pitch = 0; S.scoped = false; S.zi = 1;
-    S.ammo = MAG; S.score = 0; S.hits = 0; S.shots = 0; S.maxDist = 0; S.timeLeft = MODE.time || 0; S.rank = -1;
+    S.ammo = MAG; S.score = 0; S.hits = 0; S.shots = 0; S.maxDist = 0; S.timeLeft = MODE.time || 0; S.rank = -1; S.spot = false;
     S.breath = 1; S.exhausted = false; S.recoil = 0; S.shot = null; S.camMode = 'player'; S.busy = false; S.timeScale = 1;
     timers.length = 0; tracer.visible = false; trail.visible = false;
     setupLevel(1);
@@ -1159,7 +1202,7 @@ function startClassic() {
   // ---------------------------------------------------------------- Ballistik
   // Rechnet die ganze Flugbahn beim Abdrücken aus; Ziel und Wind sind reine Funktionen der Zeit.
   function simulate(origin, dir, t0) {
-    const h = 1 / 480, p = origin.clone(), v = dir.clone().multiplyScalar(V0), prev = new THREE.Vector3();
+    const h = 1 / 480, p = origin.clone(), v = dir.clone().multiplyScalar(V0 * weather().v0), prev = new THREE.Vector3();
     const zT = -L.dist + 0.03, zB = -L.dist - BERM_GAP;
     const pts = [p.clone()], times = [0];
     let t = 0, passed = false, off = null, res = null;
@@ -1201,6 +1244,7 @@ function startClassic() {
   const aim = { yaw: 0, pitch: 0 };       // tatsächliche Blickrichtung inkl. Schwanken
   function fire() {
     if (S.state !== 'playing' || S.shot || S.busy || S.playTime < S.boltUntil) return;
+    if (S.spot) { S.spot = false; return; }            // erst vom Spektiv zurück ans Gewehr
     if (S.ammo <= 0) { sfx.dry(); return; }
     if (!MODE.free) S.ammo--;                          // unter Zeitdruck und in der Einführung ist die Munition unbegrenzt
     S.shots++;
@@ -1284,7 +1328,7 @@ function startClassic() {
     const w = windAt(S.gameTime), a = Math.abs(w);
     $('hWind').innerHTML = a < 0.05 ? 'still' : '<b>' + (w > 0 ? '→' : '←') + '</b> ' + fmt1(a) + ' m/s';
     const b = $('breath'); b.style.width = (S.breath * 100).toFixed(0) + '%'; b.className = S.exhausted ? 'low' : '';
-    $('hZoom').textContent = S.scoped ? ZOOMS[S.zi] + '×' : 'aus';
+    $('hZoom').textContent = S.spot ? 'Spektiv' : S.scoped ? ZOOMS[S.zi] + '×' : 'aus';
   }
 
   let builtKey = '';
@@ -1323,8 +1367,8 @@ function startClassic() {
     const rules = '<h2>Faustregeln · Gewehr auf 100 m eingeschossen</h2><ul><li>Kugelfall: <b>5 Strich</b> höher halten je 100 m über 100 m</li><li>Wind: <b>0.5 Strich</b> gegen den Wind je 1 m/s und 100 m</li></ul>';
     if (mode === 'menu') {
       p.innerHTML = '<h1>' + GAME_NAME + '</h1><p class="sub">Ruhig atmen. Wind lesen. Ein Schuss.</p>' +
-        (TOUCH ? touchHelp(false) : '<h2>Steuerung</h2><ul><li>Maus: zielen · Linksklick: schiessen</li><li>Rechtsklick: Zielfernrohr · Mausrad: Zoom</li><li><kbd>Shift</kbd> oder <kbd>Leertaste</kbd> halten: Atem anhalten</li><li><kbd>M</kbd>: Ton · <kbd>Esc</kbd>: Pause</li></ul>') +
-        rules +
+        (TOUCH ? touchHelp(false) : '<h2>Steuerung</h2><ul><li>Maus: zielen · Linksklick: schiessen</li><li>Rechtsklick: Zielfernrohr · Mausrad: Zoom</li><li><kbd>Shift</kbd> oder <kbd>Leertaste</kbd> halten: Atem anhalten</li><li><kbd>F</kbd>: Spektiv · <kbd>M</kbd>: Ton · <kbd>Esc</kbd>: Pause</li></ul>') +
+        rules + (weather().effect ? '<h2>Wetter · ' + MOOD.label + '</h2><ul><li>' + MOOD.effect + '</li></ul>' : '') +
         '<h2>Modus · ' + MODE.label + '</h2><ul>' + MODE.rules + '</ul>' +
         boardHtml(BASE, -1, 5) +
         '<div class="go">' + TAP + ' zum Start</div>';
@@ -1376,6 +1420,7 @@ function startClassic() {
   document.addEventListener('mousemove', e => { if (!touch.recent()) look(e.movementX || 0, e.movementY || 0); });
   function look(mx, my) {                              // Blick um mx, my Bildpunkte drehen (Maus oder Finger)
     if (S.state !== 'playing' || S.camMode !== 'player' || performance.now() < ignoreMoveUntil) return;
+    if (S.spot) { spotter.look(S, mx, my); return; }
     if (Math.abs(mx) > 250 || Math.abs(my) > 250) return;   // Ausreisser mancher Browser bei Pointer Lock
     const sens = 0.0022 * (cam.fov / BASE_FOV) * (S.scoped ? 0.6 : 1);
     S.yaw = clamp(S.yaw - mx * sens, -0.7, 0.7);
@@ -1385,26 +1430,30 @@ function startClassic() {
     if (S.state !== 'playing' || touch.recent()) return;
     if (!locked) requestLock();
     if (e.button === 0) fire();
-    else if (e.button === 2) { S.scoped = !S.scoped; }
+    else if (e.button === 2) { S.scoped = !S.scoped; S.spot = false; }
   });
   document.addEventListener('contextmenu', e => e.preventDefault());
   window.addEventListener('wheel', e => {
     if (S.state !== 'playing') return;
     e.preventDefault();
+    if (S.spot) { spotter.zoom(S, e.deltaY < 0 ? 1 : -1); return; }
     if (!S.scoped) { if (e.deltaY < 0) S.scoped = true; return; }
     S.zi = clamp(S.zi + (e.deltaY < 0 ? 1 : -1), 0, ZOOMS.length - 1);
   }, { passive: false });
   document.addEventListener('keydown', e => {
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'Space') { S.holding = true; if (e.code === 'Space') e.preventDefault(); }
+    else if (e.code === 'KeyF') { if (S.state === 'playing' && S.camMode === 'player') spotter.toggle(S); }
     else if (e.code === 'KeyM') { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.8; toast(muted ? 'Ton aus' : 'Ton an'); }
     else if (e.code === 'Escape' && !locked) pause();
   });
   document.addEventListener('keyup', e => { if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'Space') S.holding = false; });
-  const touch = setupTouch({ S, fire, pause, look, zooms: ZOOMS.length, dial: false });
+  const touch = setupTouch({ S, fire, pause, look, zooms: ZOOMS.length, dial: false, spot: () => spotter.toggle(S) });
 
   // ---------------------------------------------------------------- Schleife
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
-  const scopePass = makeScopePass(renderer), MIRAGE = 0.00005 * MOOD.mirage;   // Luftflimmern: Winkel in Radiant je 1000 m Distanz
+  const scopePass = makeScopePass(renderer), MIRAGE = 0.00005 * MOOD.mirage;
+  SPOT_SCENE.scene = scene;
+  const spotter = makeSpotter(scopePass, cam.far), spotAt = new THREE.Vector3();   // Luftflimmern: Winkel in Radiant je 1000 m Distanz
   function resize() {
     const W = window.innerWidth, H = window.innerHeight;
     renderer.setSize(W, H, false);
@@ -1514,6 +1563,8 @@ function startClassic() {
     if (rain) { rain.visible = !scopeOn; if (!scopeOn) rain.userData.update(dt, active.position, windAt(S.gameTime)); }   // durchs Zielfernrohr sieht man die nahen Tropfen nicht
     if (scopeOn) { const W = window.innerWidth, H = window.innerHeight; scopePass(scene, cam, 0, 0, W, H, Math.min(W, H) * 0.47, MIRAGE * Math.min(L.dist, 1500) / 1000, now / 1000); }
     else { renderer.setViewport(0, 0, window.innerWidth, window.innerHeight); renderer.render(scene, active); }
+    spotAt.set(target.position.x, target.position.y + TARGET_H, target.position.z);
+    spotter.frame(S.spot && !inCam && (S.state === 'playing' || S.state === 'paused'), S, cam.position, spotAt, MIRAGE * 1.5 * Math.min(L.dist, 1500) / 1000, now / 1000, rain);
     requestAnimationFrame(frame);
   }
 
@@ -1951,8 +2002,8 @@ function startValley() {
     const p = levelParams(n), slot = p.dist / 100 - 1;
     L.n = n; L.dist = p.dist; L.windMax = p.wind; L.amp = p.amp; L.note = p.note;
     L.R = targetR(p.dist) * p.shrink; L.x0 = SLOT_X[slot]; L.y0 = heightAt(L.x0, -p.dist); L.ty = L.y0 + TARGET_H;
-    L.w0 = p.wind ? p.wind * (0.6 + 0.4 * Math.random()) * (Math.random() < 0.5 ? -1 : 1) : 0;
-    L.gust = p.wind >= 6; L.phase = Math.random() * 6.28;
+    L.w0 = p.wind ? p.wind * weather().windF * (0.6 + 0.4 * Math.random()) * (Math.random() < 0.5 ? -1 : 1) : 0;
+    L.gust = p.wind >= 6 || (p.wind > 0 && !!weather().gusty); L.phase = Math.random() * 6.28;
     S.level = n; S.maxDist = Math.max(S.maxDist, L.dist);
     for (const m of marks) swing.remove(m); marks.length = 0;
     clearMissRings();
@@ -1978,7 +2029,7 @@ function startValley() {
 
   function newGame() {
     S.scoped = false; S.zi = 1; S.zoomCur = ZOOMS[1]; S.elev = 0; S.wdg = 0;
-    S.ammo = MAG; S.score = 0; S.hits = 0; S.shots = 0; S.maxDist = 0; S.timeLeft = MODE.time || 0; S.rank = -1;
+    S.ammo = MAG; S.score = 0; S.hits = 0; S.shots = 0; S.maxDist = 0; S.timeLeft = MODE.time || 0; S.rank = -1; S.spot = false;
     S.breath = 1; S.exhausted = false; S.recoil = 0; S.shot = null; S.camMode = 'player'; S.busy = false; S.timeScale = 1;
     timers.length = 0; tracer.visible = false; trail.visible = false;
     setupLevel(1); aimAtTarget();
@@ -1988,7 +2039,7 @@ function startValley() {
   // ---------------------------------------------------------------- Ballistik
   // Rechnet die ganze Flugbahn beim Abdrücken aus; Ziel und Wind sind reine Funktionen der Zeit.
   function simulate(origin, dir, t0) {
-    const h = 1 / 480, p = origin.clone(), v = dir.clone().multiplyScalar(V0), prev = new THREE.Vector3();
+    const h = 1 / 480, p = origin.clone(), v = dir.clone().multiplyScalar(V0 * weather().v0), prev = new THREE.Vector3();
     const zT = -L.dist;
     const pts = [p.clone()], times = [0];
     let t = 0, passed = false, off = null, cross = null, res = null;
@@ -2032,6 +2083,7 @@ function startValley() {
   const aim = { yaw: 0, pitch: 0 };       // tatsächliche Blickrichtung inkl. Schwanken
   function fire() {
     if (S.state !== 'playing' || S.shot || S.busy || S.playTime < S.boltUntil) return;
+    if (S.spot) { S.spot = false; return; }            // erst vom Spektiv zurück ans Gewehr
     if (S.ammo <= 0) { sfx.dry(); return; }
     if (!MODE.free) S.ammo--;                          // unter Zeitdruck und in der Einführung ist die Munition unbegrenzt
     S.shots++;
@@ -2109,7 +2161,7 @@ function startValley() {
     const w = windAt(S.gameTime), a = Math.abs(w);
     $('hWind').innerHTML = a < 0.05 ? 'still' : '<b>' + (w > 0 ? '→' : '←') + '</b> ' + fmt1(a) + ' m/s';
     const b = $('breath'); b.style.width = (S.breath * 100).toFixed(0) + '%'; b.className = S.exhausted ? 'low' : '';
-    $('hZoom').textContent = S.scoped ? ZOOMS[S.zi] + '×' : 'aus';
+    $('hZoom').textContent = S.spot ? 'Spektiv' : S.scoped ? ZOOMS[S.zi] + '×' : 'aus';
     const e = Math.round(S.elev * 10) / 10, wd = Math.round(S.wdg * 10) / 10;
     $('hTurret').textContent = 'Höhe ' + (e > 0 ? '+' : '') + e.toFixed(1) + ' · Seite ' + (wd === 0 ? '0.0' : (wd > 0 ? 'R ' : 'L ') + Math.abs(wd).toFixed(1));
   }
@@ -2158,8 +2210,8 @@ function startValley() {
       '<li>Statt vorzuhalten: mit den <kbd>Pfeiltasten</kbd> Höhe und Seite am Zielfernrohr verstellen und mittig zielen.</li></ul>';
     if (mode === 'menu') {
       p.innerHTML = '<h1>' + GAME_NAME + '</h1><p class="sub">Ruhig atmen. Wind lesen. Ein Schuss.</p>' +
-        (TOUCH ? touchHelp(true) : '<h2>Steuerung</h2><ul><li>Maus: zielen · Linksklick: schiessen</li><li>Rechtsklick: Zielfernrohr · Mausrad: Zoom</li><li><kbd>Shift</kbd> oder <kbd>Leertaste</kbd> halten: Atem anhalten</li><li><kbd>X</kbd>: Verstellung zurücksetzen · <kbd>M</kbd>: Ton · <kbd>Esc</kbd>: Pause</li></ul>') +
-        rules +
+        (TOUCH ? touchHelp(true) : '<h2>Steuerung</h2><ul><li>Maus: zielen · Linksklick: schiessen</li><li>Rechtsklick: Zielfernrohr · Mausrad: Zoom</li><li><kbd>Shift</kbd> oder <kbd>Leertaste</kbd> halten: Atem anhalten</li><li><kbd>X</kbd>: Verstellung zurücksetzen · <kbd>F</kbd>: Spektiv · <kbd>M</kbd>: Ton · <kbd>Esc</kbd>: Pause</li></ul>') +
+        rules + (weather().effect ? '<h2>Wetter · ' + MOOD.label + '</h2><ul><li>' + MOOD.effect + '</li></ul>' : '') +
         '<h2>Modus · ' + MODE.label + '</h2><ul>' + MODE.rules + '<li>Das bemalte Ziel mit dem orangen Wimpel ist das aktuelle.</li></ul>' +
         boardHtml(BASE, -1, 5) +
         '<div class="go">' + TAP + ' zum Start</div>';
@@ -2211,6 +2263,7 @@ function startValley() {
   document.addEventListener('mousemove', e => { if (!touch.recent()) look(e.movementX || 0, e.movementY || 0); });
   function look(mx, my) {                              // Blick um mx, my Bildpunkte drehen (Maus oder Finger)
     if (S.state !== 'playing' || S.camMode !== 'player' || performance.now() < ignoreMoveUntil) return;
+    if (S.spot) { spotter.look(S, mx, my); return; }
     if (Math.abs(mx) > 250 || Math.abs(my) > 250) return;   // Ausreisser mancher Browser bei Pointer Lock
     const sens = S.scoped ? 0.0022 * 0.62 / S.zoomCur : 0.0022;
     S.yaw = clamp(S.yaw - mx * sens, -0.9, 0.9);
@@ -2220,12 +2273,13 @@ function startValley() {
     if (S.state !== 'playing' || touch.recent()) return;
     if (!locked) requestLock();
     if (e.button === 0) fire();
-    else if (e.button === 2) { S.scoped = !S.scoped; }
+    else if (e.button === 2) { S.scoped = !S.scoped; S.spot = false; }
   });
   document.addEventListener('contextmenu', e => e.preventDefault());
   window.addEventListener('wheel', e => {
     if (S.state !== 'playing') return;
     e.preventDefault();
+    if (S.spot) { spotter.zoom(S, e.deltaY < 0 ? 1 : -1); return; }
     if (!S.scoped) { if (e.deltaY < 0) S.scoped = true; return; }
     S.zi = clamp(S.zi + (e.deltaY < 0 ? 1 : -1), 0, ZOOMS.length - 1);
   }, { passive: false });
@@ -2238,15 +2292,18 @@ function startValley() {
       sfx.tick(); updateHud(false);
     }
     else if (e.code === 'KeyX') { S.elev = 0; S.wdg = 0; sfx.tick(); updateHud(false); }
+    else if (e.code === 'KeyF') { if (S.state === 'playing' && S.camMode === 'player') spotter.toggle(S); }
     else if (e.code === 'KeyM') { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.8; toast(muted ? 'Ton aus' : 'Ton an'); }
     else if (e.code === 'Escape' && !locked) pause();
   });
   document.addEventListener('keyup', e => { if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'Space') S.holding = false; });
-  const touch = setupTouch({ S, fire, pause, look, zooms: ZOOMS.length, dial: true });
+  const touch = setupTouch({ S, fire, pause, look, zooms: ZOOMS.length, dial: true, spot: () => spotter.toggle(S) });
 
   // ---------------------------------------------------------------- Schleife
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
-  const scopePass = makeScopePass(renderer), MIRAGE = 0.00005 * MOOD.mirage;   // Luftflimmern: Winkel in Radiant je 1000 m Distanz
+  const scopePass = makeScopePass(renderer), MIRAGE = 0.00005 * MOOD.mirage;
+  SPOT_SCENE.scene = scene;
+  const spotter = makeSpotter(scopePass, cam.far), spotAt = new THREE.Vector3();   // Luftflimmern: Winkel in Radiant je 1000 m Distanz
   function resize() {
     const W = window.innerWidth, H = window.innerHeight;
     renderer.setSize(W, H, false);
@@ -2395,6 +2452,8 @@ function startValley() {
       const x = W / 2 - scopeR, y = H / 2 - scopeR, s = scopeR * 2;
       scopePass(scene, camZ, x, y, s, s, scopeR, MIRAGE * Math.min(L.dist, 1500) / 1000, now / 1000);
     }
+    spotAt.set(target.position.x, target.position.y + TARGET_H, target.position.z);
+    spotter.frame(S.spot && !inCam && (S.state === 'playing' || S.state === 'paused'), S, cam.position, spotAt, MIRAGE * 1.5 * Math.min(L.dist, 1500) / 1000, now / 1000, rain);
     requestAnimationFrame(frame);
   }
 
@@ -2417,7 +2476,7 @@ function startValley() {
     '<div class="choice" data-v="2"><h3>Version 2</h3><div class="name">Bergtal</div><p>Tal mit Bergen und See in realistischer Grafik. Kugelfall wie bei einem echten Gewehr, Ziele bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. Lädt rund 6 MB.</p><p class="rec" id="rec2"></p></div>' +
     '</div><p class="hint"><span class="key">Auch mit den Tasten 1 und 2. </span>Wechseln kannst du später über «Version wechseln».</p>' +
     '<p class="hint">Modus: <span id="mode"></span><span class="key"> (Taste S)</span> · Name für die Bestenliste: <span id="player"></span><span class="key"> (Taste N)</span></p>' +
-    '<p class="hint">Wetter: <span id="mood"></span><span class="key"> (Taste W)</span>. Ändert Licht, Sicht und Luftflimmern, nicht die Flugbahn.</p>' +
+    '<p class="hint">Wetter: <span id="mood"></span><span class="key"> (Taste W)</span>. Ändert Licht und Sicht, bei Abend, Regen und Nebel auch Wind und Kugelfall.</p>' +
     '<p class="hint">Grafik: <span id="quality"></span><span class="key"> (Taste G)</span>. «Niedrig» für schwächere Rechner: keine Schatten, weniger Gras.</p>';
   // Spielmodus und Name: der Rekord auf den Karten gehört zum gewählten Modus
   const modeKeys = Object.keys(MODES);
