@@ -703,7 +703,11 @@ function startClassic() {
   function requestLock() {
     try { const pr = canvas.requestPointerLock(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {}
   }
-  function pause() { if (S.state !== 'playing') return; S.state = 'paused'; S.holding = false; showOverlay('pause'); }
+  function pause() {
+    if (S.state !== 'playing') return;
+    S.state = 'paused'; S.holding = false; showOverlay('pause');
+    if (ac) ac.suspend();                              // in der Pause ist nichts zu hören, auch kein Wind; resume() weckt den Ton wieder
+  }
   function resume() {
     initAudio(); requestLock();
     if (S.state === 'menu' || S.state === 'over') newGame();
@@ -1534,7 +1538,11 @@ function startValley() {
   function requestLock() {
     try { const pr = canvas.requestPointerLock(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {}
   }
-  function pause() { if (S.state !== 'playing') return; S.state = 'paused'; S.holding = false; showOverlay('pause'); }
+  function pause() {
+    if (S.state !== 'playing') return;
+    S.state = 'paused'; S.holding = false; showOverlay('pause');
+    if (ac) ac.suspend();                              // in der Pause ist nichts zu hören, auch kein Wind; resume() weckt den Ton wieder
+  }
   function resume() {
     initAudio(); requestLock();
     if (S.state === 'menu' || S.state === 'over') newGame();
