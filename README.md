@@ -17,6 +17,14 @@ Beim Start wählst du, welche Version du spielen möchtest.
 
 Beide Versionen haben eine realistische Grafik mit Himmelsfoto, Texturen und realistischen Modellen und laden dafür 12 bis 19 MB. Auf schwächeren Rechnern lässt sich die Grafik im Menü mit der Taste G auf «niedrig» stellen (keine Schatten, weniger Gras).
 
+Im Menü wählst du mit der Taste S den Spielmodus:
+
+- **Serie:** 5 Schuss, ein Volltreffer bringt eine Patrone zurück, leeres Magazin beendet die Serie.
+- **Zeitdruck:** 120 Sekunden mit unbegrenzter Munition, ein Treffer bringt 10 Sekunden, ein Volltreffer 15.
+- **Ein Schuss:** eine Patrone je Ziel, der erste Fehlschuss beendet die Serie.
+
+Jede Version führt je Modus eine Bestenliste mit den zehn besten Ergebnissen. Sie liegt nur im Browser (localStorage); mit der Taste N gibst du einen Namen für die Einträge an.
+
 Im Menü wählst du mit der Taste W das Wetter: klar, Abend, Regen, Nebel oder zufällig. Es ändert Himmel, Licht, Sichtweite, Luftflimmern und Geräusche, die Flugbahn bleibt gleich.
 
 ## So wird gespielt

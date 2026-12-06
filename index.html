@@ -43,6 +43,9 @@
   #panel h1 { margin: 0; font-weight: 200; font-size: 44px; letter-spacing: .14em; text-transform: uppercase; }
   #panel .sub { margin: 6px 0 18px; opacity: .75; letter-spacing: .08em; }
   #panel h2 { font-size: 11px; letter-spacing: .18em; text-transform: uppercase; opacity: .65; margin: 16px 0 6px; font-weight: 500; }
+  #panel .board { margin: 0; padding-left: 26px; line-height: 1.55; font-size: 14px; }
+  #panel .board b { font-weight: 500; }
+  #panel .board .me { color: #f0d9a0; }
   #panel ul { margin: 0; padding-left: 18px; line-height: 1.55; font-size: 15px; }
   #panel .stats { display: flex; gap: 28px; margin: 4px 0 6px; }
   #panel .stats .val { font-size: 30px; }
@@ -57,8 +60,9 @@
   #panel .hint { margin: 16px 0 0; font-size: 12px; opacity: .6; letter-spacing: .04em; }
   #switch { display: none; position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); padding: 7px 16px; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; border: 1px solid rgba(244,239,228,.3); border-radius: 16px; background: rgba(27,27,23,.85); opacity: .8; }
   #note { display: none; position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 30; padding: 6px 14px; font-size: 12px; letter-spacing: .06em; color: #e9e4d6; background: rgba(20, 20, 18, .72); border: 1px solid rgba(240, 217, 160, .35); border-radius: 4px; pointer-events: none; }
-  #quality, #mood { cursor: pointer; text-decoration: underline; }
+  #quality, #mood, #mode, #player { cursor: pointer; text-decoration: underline; }
   #ad { position: absolute; bottom: 24px; right: 26px; font-size: 12px; letter-spacing: .06em; color: #e9e4d6; opacity: .7; text-decoration: none; cursor: pointer; }
+  body:not(.playing) #hud .br { visibility: hidden; }   /* sonst liegt der Link auf der Anzeige unten rechts */
   #ad b { font-weight: 500; color: #f0d9a0; }
   #ad:hover { opacity: 1; text-decoration: underline; }
   @media (max-width: 820px) { #ad { bottom: 62px; right: 50%; transform: translateX(50%); white-space: nowrap; } }
@@ -84,6 +88,7 @@
     <div class="lbl">Wind</div><div class="val" id="hWind">still</div>
   </div>
   <div class="box tr">
+    <div class="lbl" id="lTime" style="display:none">Zeit</div><div class="val" id="hTime" style="display:none"></div>
     <div class="lbl">Stufe</div><div class="val" id="hLvl">1</div>
     <div class="lbl">Punkte</div><div class="val" id="hScore">0</div>
     <div class="lbl">Rekord</div><div class="val sm" id="hBest">0</div>
@@ -306,6 +311,39 @@ function vnoise(x, y) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 const fbm = (x, y) => vnoise(x, y) * 0.55 + vnoise(x * 2.1 + 7.3, y * 2.1 + 3.1) * 0.3 + vnoise(x * 4.3 + 13.7, y * 4.3 + 17.9) * 0.15;
+
+// ================================================================ Spielmodi und Bestenliste
+// mag: Patronen im Magazin, time: Spielzeit in Sekunden (dann ist die Munition unbegrenzt), rules: Text fürs Menü
+const MODES = {
+  serie:     { label: 'Serie', mag: 5, rules: '<li>5 Schuss. Treffer kosten nichts, ein Volltreffer bringt eine Patrone zurück.</li><li>Nach jedem Treffer wird es etwas schwieriger. Leeres Magazin beendet die Serie.</li>' },
+  zeit:      { label: 'Zeitdruck', mag: 5, time: 120, rules: '<li>120 Sekunden, Munition unbegrenzt.</li><li>Ein Treffer bringt 10 Sekunden, ein Volltreffer 15. Die Uhr steht, während das nächste Ziel aufgebaut wird.</li>' },
+  einschuss: { label: 'Ein Schuss', mag: 1, rules: '<li>Eine Patrone je Ziel.</li><li>Der erste Fehlschuss beendet die Serie.</li>' },
+};
+let MODE = MODES.serie, MODE_KEY = 'serie', PLAYER = '';   // die Versionswahl setzt Modus und Namen vor dem Start
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+};
+// Rekord und Bestenliste liegen je Version (base) und Modus im Browser; die Serie behält den bisherigen Schlüssel
+const bestKey = base => base + (MODE_KEY === 'serie' ? '' : '_' + MODE_KEY);
+function loadBoard(base) { const b = store.get(bestKey(base) + '_board'); return Array.isArray(b) ? b : []; }
+// Beim Start einer Version: ein Rekord aus der Zeit vor der Bestenliste wird ihr erster Eintrag
+function seedBoard(base, best) { if (best.score && !Array.isArray(store.get(bestKey(base) + '_board'))) store.set(bestKey(base) + '_board', [{ score: best.score, dist: best.dist }]); }
+// Trägt ein Ergebnis ein und gibt seinen Platz zurück (0 = erster), -1 wenn es nicht unter die besten zehn kommt
+function addToBoard(base, e) {
+  const b = loadBoard(base); b.push(e); b.sort((x, y) => y.score - x.score || (y.dist || 0) - (x.dist || 0));
+  const top = b.slice(0, 10); store.set(bestKey(base) + '_board', top); return top.indexOf(e);
+}
+function boardHtml(base, mark, max) {
+  const b = loadBoard(base).slice(0, max); if (!b.length) return '';
+  return '<h2>Bestenliste · ' + MODE.label + '</h2><ol class="board">' + b.map((e, i) => '<li' + (i === mark ? ' class="me"' : '') + '><b>' + e.score + '</b> Punkte · ' + e.dist + ' m' +
+    (e.shots ? ' · ' + e.hits + '/' + e.shots + ' Treffer' : '') + (e.name ? ' · ' + e.name : '') + (e.date ? ' · ' + e.date : '') + '</li>').join('') + '</ol>';
+}
+function boardEntry(S) {
+  const d = new Date(), two = n => String(n).padStart(2, '0');
+  return { score: S.score, dist: S.maxDist, hits: S.hits, shots: S.shots, name: PLAYER, date: two(d.getDate()) + '.' + two(d.getMonth() + 1) + '.' + d.getFullYear() };
+}
+const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 
 // Wetter und Tageszeit. Jede Stimmung hat ihr eigenes Himmelsfoto, dazu passend Sonnenstand, Lichtfarben und Dunst.
 //   sunU, el   wo die Sonne im Foto steht: Anteil der Bildbreite und Höhe über dem Horizont in Grad
@@ -650,7 +688,7 @@ function startClassic() {
   const ZERO_ANGLE = G * ZERO / (2 * V0 * V0);      // Abgangswinkel für den 100-m-Nullpunkt
   const EYE = 1.6, TARGET_H = 1.6, TARGET_R = 0.6, BULL_R = 0.2;
   const BERM_GAP = 2.5, BERM_H = 10, BERM_W = 70;
-  const MAG = 5;
+  const MAG = MODE.mag;
   const BASE_FOV = 55;
   const ZOOMS = [4, 8, 16];
   const CAM_MIN_DIST = 300;                          // Kugelkamera erst ab dieser Distanz
@@ -947,8 +985,9 @@ function startClassic() {
   };
   const L = { n: 1, dist: 100, windMax: 0, w0: 0, gust: false, amp: 0, period: 6, phase: 0, note: '' };
   let best = { score: 0, dist: 0 };
-  try { const b = JSON.parse(localStorage.getItem('zenSniperBest') || 'null'); if (b && typeof b.score === 'number') best = b; } catch (e) {}
-  const saveBest = () => { try { localStorage.setItem('zenSniperBest', JSON.stringify(best)); } catch (e) {} };
+  const BASE = 'zenSniperBest';                              // Schlüssel für Rekord und Bestenliste dieser Version
+  { const b = store.get(bestKey(BASE)); if (b && typeof b.score === 'number') best = b; seedBoard(BASE, best); }
+  const saveBest = () => store.set(bestKey(BASE), best);
 
   const timers = [];
   const later = (delay, fn) => timers.push({ t: S.playTime + delay, fn });
@@ -992,7 +1031,7 @@ function startClassic() {
 
   function newGame() {
     S.yaw = S.pitch = aim.yaw = aim.pitch = 0; S.scoped = false; S.zi = 1;
-    S.ammo = MAG; S.score = 0; S.hits = 0; S.shots = 0; S.maxDist = 0;
+    S.ammo = MAG; S.score = 0; S.hits = 0; S.shots = 0; S.maxDist = 0; S.timeLeft = MODE.time || 0; S.rank = -1;
     S.breath = 1; S.exhausted = false; S.recoil = 0; S.shot = null; S.camMode = 'player'; S.busy = false; S.timeScale = 1;
     timers.length = 0; tracer.visible = false; trail.visible = false;
     setupLevel(1);
@@ -1045,7 +1084,8 @@ function startClassic() {
   function fire() {
     if (S.state !== 'playing' || S.shot || S.busy || S.playTime < S.boltUntil) return;
     if (S.ammo <= 0) { sfx.dry(); return; }
-    S.ammo--; S.shots++;
+    if (!MODE.time) S.ammo--;                          // unter Zeitdruck ist die Munition unbegrenzt
+    S.shots++;
     const py = aim.pitch + ZERO_ANGLE, cy = Math.cos(py);
     const dir = new THREE.Vector3(-Math.sin(aim.yaw) * cy, Math.sin(py), -Math.cos(aim.yaw) * cy);
     const sh = simulate(cam.position, dir, S.gameTime);
@@ -1065,6 +1105,7 @@ function startClassic() {
     if (r.type === 'hit') {
       const pts = Math.round(d * (r.bull ? 2 : 1));
       S.score += pts; S.hits++;
+      if (MODE.time) S.timeLeft += r.bull ? 15 : 10;
       const before = S.ammo; S.ammo = Math.min(MAG, S.ammo + (r.bull ? 2 : 1));
       const bonus = S.ammo - before > 1;
       S.busy = true; S.swingT = S.playTime; S.flash = 1;
@@ -1073,7 +1114,7 @@ function startClassic() {
       puff(r.pos, 0xb9b4aa, 5, inCam ? 0.03 : 0.025 + d * 0.0003, 2.5); fx.sparks(r.pos, inCam ? 0.03 : 0.025 + d * 0.0003);
       S.swingTwist = clamp(r.off.dx / 0.6, -1, 1);
       sfx.pling(inCam ? 0 : d / SOUND_SPEED, r.bull, inCam ? 0 : d);
-      say((r.bull ? '<b>Volltreffer</b> · ' : '<b>Treffer</b> · ') + d + ' m · +' + pts + (bonus ? ' · +1 Patrone' : ''), 2200);
+      say((r.bull ? '<b>Volltreffer</b> · ' : '<b>Treffer</b> · ') + d + ' m · +' + pts + (bonus ? ' · +1 Patrone' : '') + (MODE.time ? ' · +' + (r.bull ? 15 : 10) + ' s' : ''), 2200);
       if (S.score > best.score) best.score = S.score;
       if (d > best.dist) best.dist = d;
       saveBest();
@@ -1101,6 +1142,7 @@ function startClassic() {
 
   function gameOver() {
     S.state = 'over'; S.busy = false; trail.visible = false;
+    S.rank = S.score > 0 ? addToBoard(BASE, boardEntry(S)) : -1;
     S.scoped = false; S.yaw = S.pitch = aim.yaw = aim.pitch = 0; S.recoil = 0;
     showOverlay('over');
   }
@@ -1163,16 +1205,16 @@ function startClassic() {
       p.innerHTML = '<h1>' + GAME_NAME + '</h1><p class="sub">Ruhig atmen. Wind lesen. Ein Schuss.</p>' +
         '<h2>Steuerung</h2><ul><li>Maus: zielen · Linksklick: schiessen</li><li>Rechtsklick: Zielfernrohr · Mausrad: Zoom</li><li><kbd>Shift</kbd> oder <kbd>Leertaste</kbd> halten: Atem anhalten</li><li><kbd>M</kbd>: Ton · <kbd>Esc</kbd>: Pause</li></ul>' +
         rules +
-        '<h2>Magazin</h2><ul><li>5 Schuss. Treffer kosten nichts, ein Volltreffer bringt eine Patrone zurück.</li><li>Nach jedem Treffer wird es etwas schwieriger. Leeres Magazin beendet die Serie.</li></ul>' +
-        (best.score ? '<h2>Rekord</h2><ul><li>' + best.score + ' Punkte · ' + best.dist + ' m</li></ul>' : '') +
+        '<h2>Modus · ' + MODE.label + '</h2><ul>' + MODE.rules + '</ul>' +
+        boardHtml(BASE, -1, 5) +
         '<div class="go">Klicken zum Start</div>';
     } else if (mode === 'pause') {
-      p.innerHTML = '<h1>Pause</h1><p class="sub">Stufe ' + S.level + ' · ' + L.dist + ' m</p>' + rules + '<div class="go">Klicken zum Fortsetzen</div>';
+      p.innerHTML = '<h1>Pause</h1><p class="sub">' + MODE.label + ' · Stufe ' + S.level + ' · ' + L.dist + ' m</p>' + rules + '<div class="go">Klicken zum Fortsetzen</div>';
     } else {
       const rec = S.score > 0 && S.score >= best.score;
-      p.innerHTML = '<h1>Serie beendet</h1><p class="sub">' + (rec ? 'Neuer Rekord.' : 'Ausatmen. Nochmal.') + '</p>' +
+      p.innerHTML = '<h1>' + (MODE.time && S.timeLeft <= 0 ? 'Zeit abgelaufen' : 'Serie beendet') + '</h1><p class="sub">' + (rec ? 'Neuer Rekord.' : 'Ausatmen. Nochmal.') + '</p>' +
         '<div class="stats"><div><div class="lbl">Punkte</div><div class="val">' + S.score + '</div></div><div><div class="lbl">Treffer</div><div class="val">' + S.hits + ' / ' + S.shots + '</div></div><div><div class="lbl">Weitestes Ziel</div><div class="val">' + (S.hits ? S.maxDist + ' m' : '–') + '</div></div></div>' +
-        '<h2>Rekord</h2><ul><li>' + best.score + ' Punkte · ' + best.dist + ' m</li></ul>' +
+        boardHtml(BASE, S.rank, 10) +
         '<div class="go">Klicken für eine neue Serie</div>';
     }
     $('overlay').style.display = 'flex'; overlayAt = performance.now();
@@ -1256,6 +1298,11 @@ function startClassic() {
 
     for (let i = timers.length - 1; i >= 0; i--) if (timers[i].t <= S.playTime) { const f = timers[i].fn; timers.splice(i, 1); f(); }
     if (S.state !== 'playing') return;
+    if (MODE.time) {                                   // Zeitdruck: die Uhr steht nach einem Treffer und in der Kugelkamera
+      if (!S.busy && S.camMode !== 'bullet') S.timeLeft = Math.max(0, S.timeLeft - dt);
+      const ht = $('hTime'); ht.textContent = clock(Math.ceil(S.timeLeft)); ht.style.color = S.timeLeft < 15 ? '#e89a6a' : '';
+      if (S.timeLeft <= 0 && !S.shot && !S.busy) { gameOver(); return; }   // ein Schuss in der Luft zählt noch
+    }
 
     // Atem und Schwanken
     const hold = S.holding && !S.exhausted && S.breath > 0;
@@ -1367,7 +1414,7 @@ function startValley() {
   const WIND_K = G / 10;                            // -> 0.1 Strich je 1 m/s und 100 m
   const ZERO_ANGLE = G * ZERO / (2 * V0 * V0);      // Abgangswinkel für den 100-m-Nullpunkt
   const EYE_H = 1.7, TARGET_H = 1.6, PIVOT_Y = 2.6;
-  const MAG = 5;
+  const MAG = MODE.mag;
   const BASE_FOV = 55;
   const ZOOMS = [4, 8, 16, 32];
   const CAM_MIN_DIST = 500;                         // Kugelkamera erst ab dieser Distanz
@@ -1751,8 +1798,9 @@ function startValley() {
   };
   const L = { n: 1, dist: 100, R: 0.3, x0: 0, y0: 0, ty: TARGET_H, windMax: 0, w0: 0, gust: false, amp: 0, period: 6, phase: 0, note: '' };
   let best = { score: 0, dist: 0 };
-  try { const b = JSON.parse(localStorage.getItem('zenSniperBest2') || 'null'); if (b && typeof b.score === 'number') best = b; } catch (e) {}
-  const saveBest = () => { try { localStorage.setItem('zenSniperBest2', JSON.stringify(best)); } catch (e) {} };
+  const BASE = 'zenSniperBest2';                              // Schlüssel für Rekord und Bestenliste dieser Version
+  { const b = store.get(bestKey(BASE)); if (b && typeof b.score === 'number') best = b; seedBoard(BASE, best); }
+  const saveBest = () => store.set(bestKey(BASE), best);
 
   const timers = [];
   const later = (delay, fn) => timers.push({ t: S.playTime + delay, fn });
@@ -1805,7 +1853,7 @@ function startValley() {
 
   function newGame() {
     S.scoped = false; S.zi = 1; S.zoomCur = ZOOMS[1]; S.elev = 0; S.wdg = 0;
-    S.ammo = MAG; S.score = 0; S.hits = 0; S.shots = 0; S.maxDist = 0;
+    S.ammo = MAG; S.score = 0; S.hits = 0; S.shots = 0; S.maxDist = 0; S.timeLeft = MODE.time || 0; S.rank = -1;
     S.breath = 1; S.exhausted = false; S.recoil = 0; S.shot = null; S.camMode = 'player'; S.busy = false; S.timeScale = 1;
     timers.length = 0; tracer.visible = false; trail.visible = false;
     setupLevel(1); aimAtTarget();
@@ -1860,7 +1908,8 @@ function startValley() {
   function fire() {
     if (S.state !== 'playing' || S.shot || S.busy || S.playTime < S.boltUntil) return;
     if (S.ammo <= 0) { sfx.dry(); return; }
-    S.ammo--; S.shots++;
+    if (!MODE.time) S.ammo--;                          // unter Zeitdruck ist die Munition unbegrenzt
+    S.shots++;
     const py = aim.pitch + ZERO_ANGLE + S.elev * 0.001, yw = aim.yaw - S.wdg * 0.001, cy = Math.cos(py);
     const dir = new THREE.Vector3(-Math.sin(yw) * cy, Math.sin(py), -Math.cos(yw) * cy);
     const sh = simulate(cam.position, dir, S.gameTime);
@@ -1880,6 +1929,7 @@ function startValley() {
     if (r.type === 'hit') {
       const pts = Math.round(d * (r.bull ? 2 : 1));
       S.score += pts; S.hits++;
+      if (MODE.time) S.timeLeft += r.bull ? 15 : 10;
       const before = S.ammo; S.ammo = Math.min(MAG, S.ammo + (r.bull ? 2 : 1));
       const bonus = S.ammo - before > 1;
       S.busy = true; S.swingT = S.playTime; S.flash = 1;
@@ -1888,7 +1938,7 @@ function startValley() {
       puff(r.pos, 0xb9b4aa, 5, inCam ? 0.03 : 0.025 + d * 0.0003, 2.5); fx.sparks(r.pos, inCam ? 0.03 : 0.025 + d * 0.0003);
       S.swingTwist = clamp(r.off.dx / L.R, -1, 1);
       sfx.pling(inCam ? 0 : d / SOUND_SPEED, r.bull, inCam ? 0 : d);
-      say((r.bull ? '<b>Volltreffer</b> · ' : '<b>Treffer</b> · ') + d + ' m · +' + pts + (bonus ? ' · +1 Patrone' : ''), 2200);
+      say((r.bull ? '<b>Volltreffer</b> · ' : '<b>Treffer</b> · ') + d + ' m · +' + pts + (bonus ? ' · +1 Patrone' : '') + (MODE.time ? ' · +' + (r.bull ? 15 : 10) + ' s' : ''), 2200);
       if (S.score > best.score) best.score = S.score;
       if (d > best.dist) best.dist = d;
       saveBest();
@@ -1910,6 +1960,7 @@ function startValley() {
 
   function gameOver() {
     S.state = 'over'; S.busy = false; trail.visible = false;
+    S.rank = S.score > 0 ? addToBoard(BASE, boardEntry(S)) : -1;
     S.scoped = false; S.recoil = 0; aimAtTarget();
     showOverlay('over');
   }
@@ -1982,16 +2033,16 @@ function startValley() {
       p.innerHTML = '<h1>' + GAME_NAME + '</h1><p class="sub">Ruhig atmen. Wind lesen. Ein Schuss.</p>' +
         '<h2>Steuerung</h2><ul><li>Maus: zielen · Linksklick: schiessen</li><li>Rechtsklick: Zielfernrohr · Mausrad: Zoom</li><li><kbd>Shift</kbd> oder <kbd>Leertaste</kbd> halten: Atem anhalten</li><li><kbd>X</kbd>: Verstellung zurücksetzen · <kbd>M</kbd>: Ton · <kbd>Esc</kbd>: Pause</li></ul>' +
         rules +
-        '<h2>Magazin</h2><ul><li>5 Schuss. Treffer kosten nichts, ein Volltreffer bringt eine Patrone zurück.</li><li>Das bemalte Ziel mit dem orangen Wimpel ist das aktuelle. Leeres Magazin beendet die Serie.</li></ul>' +
-        (best.score ? '<h2>Rekord</h2><ul><li>' + best.score + ' Punkte · ' + best.dist + ' m</li></ul>' : '') +
+        '<h2>Modus · ' + MODE.label + '</h2><ul>' + MODE.rules + '<li>Das bemalte Ziel mit dem orangen Wimpel ist das aktuelle.</li></ul>' +
+        boardHtml(BASE, -1, 5) +
         '<div class="go">Klicken zum Start</div>';
     } else if (mode === 'pause') {
-      p.innerHTML = '<h1>Pause</h1><p class="sub">Stufe ' + S.level + ' · ' + L.dist + ' m</p>' + rules + '<div class="go">Klicken zum Fortsetzen</div>';
+      p.innerHTML = '<h1>Pause</h1><p class="sub">' + MODE.label + ' · Stufe ' + S.level + ' · ' + L.dist + ' m</p>' + rules + '<div class="go">Klicken zum Fortsetzen</div>';
     } else {
       const rec = S.score > 0 && S.score >= best.score;
-      p.innerHTML = '<h1>Serie beendet</h1><p class="sub">' + (rec ? 'Neuer Rekord.' : 'Ausatmen. Nochmal.') + '</p>' +
+      p.innerHTML = '<h1>' + (MODE.time && S.timeLeft <= 0 ? 'Zeit abgelaufen' : 'Serie beendet') + '</h1><p class="sub">' + (rec ? 'Neuer Rekord.' : 'Ausatmen. Nochmal.') + '</p>' +
         '<div class="stats"><div><div class="lbl">Punkte</div><div class="val">' + S.score + '</div></div><div><div class="lbl">Treffer</div><div class="val">' + S.hits + ' / ' + S.shots + '</div></div><div><div class="lbl">Weitestes Ziel</div><div class="val">' + (S.hits ? S.maxDist + ' m' : '–') + '</div></div></div>' +
-        '<h2>Rekord</h2><ul><li>' + best.score + ' Punkte · ' + best.dist + ' m</li></ul>' +
+        boardHtml(BASE, S.rank, 10) +
         '<div class="go">Klicken für eine neue Serie</div>';
     }
     $('overlay').style.display = 'flex'; overlayAt = performance.now();
@@ -2105,6 +2156,11 @@ function startValley() {
 
     for (let i = timers.length - 1; i >= 0; i--) if (timers[i].t <= S.playTime) { const f = timers[i].fn; timers.splice(i, 1); f(); }
     if (S.state !== 'playing') return;
+    if (MODE.time) {                                   // Zeitdruck: die Uhr steht nach einem Treffer und in der Kugelkamera
+      if (!S.busy && S.camMode !== 'bullet') S.timeLeft = Math.max(0, S.timeLeft - dt);
+      const ht = $('hTime'); ht.textContent = clock(Math.ceil(S.timeLeft)); ht.style.color = S.timeLeft < 15 ? '#e89a6a' : '';
+      if (S.timeLeft <= 0 && !S.shot && !S.busy) { gameOver(); return; }   // ein Schuss in der Luft zählt noch
+    }
 
     // Atem und Schwanken
     const hold = S.holding && !S.exhausted && S.breath > 0;
@@ -2224,13 +2280,24 @@ function startValley() {
 {
   const el = id => document.getElementById(id);
   let started = false;
-  const record = key => { try { const b = JSON.parse(localStorage.getItem(key) || 'null'); return b && b.score ? 'Rekord: ' + b.score + ' Punkte · ' + b.dist + ' m' : 'Noch kein Rekord'; } catch (e) { return ''; } };
+  const record = base => { const b = store.get(bestKey(base)); return b && b.score ? 'Rekord: ' + b.score + ' Punkte · ' + b.dist + ' m' : 'Noch kein Rekord'; };
   el('panel').innerHTML = '<h1>Zen Sniper</h1><p class="sub">Welche Version möchtest du spielen?</p><div class="choices">' +
-    '<div class="choice" data-v="1"><h3>Version 1</h3><div class="name">Schiessstand</div><p>Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor. Lädt rund 12 MB.</p><p class="rec">' + record('zenSniperBest') + '</p></div>' +
-    '<div class="choice" data-v="2"><h3>Version 2</h3><div class="name">Bergtal</div><p>Tal mit Bergen und See in realistischer Grafik. Kugelfall wie bei einem echten Gewehr, Ziele bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. Lädt rund 19 MB.</p><p class="rec">' + record('zenSniperBest2') + '</p></div>' +
+    '<div class="choice" data-v="1"><h3>Version 1</h3><div class="name">Schiessstand</div><p>Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor. Lädt rund 12 MB.</p><p class="rec" id="rec1"></p></div>' +
+    '<div class="choice" data-v="2"><h3>Version 2</h3><div class="name">Bergtal</div><p>Tal mit Bergen und See in realistischer Grafik. Kugelfall wie bei einem echten Gewehr, Ziele bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. Lädt rund 19 MB.</p><p class="rec" id="rec2"></p></div>' +
     '</div><p class="hint">Auch mit den Tasten 1 und 2. Wechseln kannst du später über «Version wechseln».</p>' +
+    '<p class="hint">Modus: <span id="mode"></span> (Taste S) · Name für die Bestenliste: <span id="player"></span> (Taste N)</p>' +
     '<p class="hint">Wetter: <span id="mood"></span> (Taste W). Ändert Licht, Sicht und Luftflimmern, nicht die Flugbahn.</p>' +
     '<p class="hint">Grafik: <span id="quality"></span> (Taste G). «Niedrig» für schwächere Rechner: keine Schatten, weniger Gras.</p>';
+  // Spielmodus und Name: der Rekord auf den Karten gehört zum gewählten Modus
+  const modeKeys = Object.keys(MODES);
+  { const k = store.get('zenSniperMode'); if (modeKeys.includes(k)) MODE_KEY = k; const n = store.get('zenSniperName'); if (typeof n === 'string') PLAYER = n; }
+  const showMode = () => { MODE = MODES[MODE_KEY]; el('mode').textContent = MODE.label; el('rec1').textContent = record('zenSniperBest'); el('rec2').textContent = record('zenSniperBest2'); };
+  const nextMode = () => { MODE_KEY = modeKeys[(modeKeys.indexOf(MODE_KEY) + 1) % modeKeys.length]; store.set('zenSniperMode', MODE_KEY); showMode(); };
+  const showPlayer = () => { el('player').textContent = PLAYER || 'keiner'; };
+  const askPlayer = () => { const n = prompt('Name für die Bestenliste (leer = kein Name):', PLAYER); if (n === null) return; PLAYER = n.replace(/[<>&"']/g, '').trim().slice(0, 16); store.set('zenSniperName', PLAYER); showPlayer(); };
+  showMode(); showPlayer();
+  el('mode').addEventListener('click', e => { e.stopPropagation(); nextMode(); });
+  el('player').addEventListener('click', e => { e.stopPropagation(); askPlayer(); });
   // Wetter: gilt für das nächste Spiel; «zufällig» wählt beim Start eine der Stimmungen
   const moodKeys = [...Object.keys(MOODS), 'zufall'];
   let moodKey = 'klar'; try { const k = localStorage.getItem('zenSniperWeather'); if (moodKeys.includes(k)) moodKey = k; } catch (e) {}
@@ -2246,6 +2313,7 @@ function startValley() {
   el('overlay').style.cursor = 'default';
   function start(v) {
     if (started) return; started = true;
+    el('lTime').style.display = el('hTime').style.display = MODE.time ? 'block' : 'none';
     { const keys = Object.keys(MOODS); MOOD = MOODS[moodKey === 'zufall' ? keys[Math.floor(Math.random() * keys.length)] : moodKey]; }
     el('overlay').style.cursor = 'pointer';
     el('panel').innerHTML = '<h1>Zen Sniper</h1><p class="sub">Lädt …</p>';
@@ -2257,7 +2325,7 @@ function startValley() {
     e.stopPropagation();                               // der Klick soll nicht gleich das Spiel starten
     const c = e.target.closest('.choice'); if (c) start(+c.dataset.v);
   });
-  document.addEventListener('keydown', e => { if (started) return; if (e.key === '1' || e.key === '2') start(+e.key); else if (e.key === 'g' || e.key === 'G') toggleQuality(); else if (e.key === 'w' || e.key === 'W') nextMood(); });
+  document.addEventListener('keydown', e => { if (started) return; if (e.key === '1' || e.key === '2') start(+e.key); else if (e.key === 'g' || e.key === 'G') toggleQuality(); else if (e.key === 'w' || e.key === 'W') nextMood(); else if (e.key === 's' || e.key === 'S') nextMode(); else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); askPlayer(); } });
   el('switch').addEventListener('click', e => { e.stopPropagation(); location.reload(); });
 }
 </script>
