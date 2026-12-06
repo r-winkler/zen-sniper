@@ -17,6 +17,8 @@ Beim Start wählst du, welche Version du spielen möchtest.
 
 Beide Versionen haben eine realistische Grafik mit Himmelsfoto, Texturen und realistischen Modellen und laden dafür 12 bis 19 MB. Auf schwächeren Rechnern lässt sich die Grafik im Menü mit der Taste G auf «niedrig» stellen (keine Schatten, weniger Gras).
 
+Auf Handy und Tablet spielst du im Querformat: auf dem Bild wischen zielt, Tasten auf dem Bildschirm ersetzen Maus und Tastatur (Feuer, Zielfernrohr, Zoom, Atem, Pause, im Bergtal die Verstellung). Ohne eigene Wahl startet das Spiel dort mit niedriger Grafikstufe. Mit `?touch=1` in der Adresse erscheinen die Tasten auch am Rechner.
+
 Im Menü wählst du mit der Taste S den Spielmodus:
 
 - **Serie:** 5 Schuss, ein Volltreffer bringt eine Patrone zurück, leeres Magazin beendet die Serie.

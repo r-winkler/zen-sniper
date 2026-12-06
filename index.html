@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <title>Zen Sniper</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="description" content="Zen Sniper – ruhiges Weitschuss-Spiel mit Wind und Kugelfall für die Pause.">
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1d1a; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1d1a; overscroll-behavior: none; }
   body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #f4efe4; user-select: none; -webkit-user-select: none; }
   body.playing { cursor: none; }
   #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
@@ -60,6 +60,41 @@
   #panel .hint { margin: 16px 0 0; font-size: 12px; opacity: .6; letter-spacing: .04em; }
   #switch { display: none; position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); padding: 7px 16px; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; border: 1px solid rgba(244,239,228,.3); border-radius: 16px; background: rgba(27,27,23,.85); opacity: .8; }
   #note { display: none; position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 30; padding: 6px 14px; font-size: 12px; letter-spacing: .06em; color: #e9e4d6; background: rgba(20, 20, 18, .72); border: 1px solid rgba(240, 217, 160, .35); border-radius: 4px; pointer-events: none; }
+  /* Handy und Tablet: Tasten auf dem Bildschirm, kleinere Anzeige, Hinweis im Hochformat */
+  #c { touch-action: none; }
+  #panel { scrollbar-width: thin; scrollbar-color: rgba(244,239,228,.3) transparent; }
+  body.touch .key { display: none; }
+  #touch { display: none; position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  body.touch.playing #touch { display: block; }
+  #touch button { position: absolute; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; font: inherit; font-size: 12px; letter-spacing: .08em; text-transform: uppercase;
+    color: #f4efe4; background: rgba(27,27,23,.45); border: 1.5px solid rgba(244,239,228,.5); border-radius: 50%; padding: 0; }
+  #touch button.on, #touch button:active { background: rgba(240,217,160,.4); border-color: #f0d9a0; }
+  #tFire { right: max(18px, env(safe-area-inset-right)); bottom: 18px; width: 84px; height: 84px; }
+  #tScope { right: calc(max(18px, env(safe-area-inset-right)) + 98px); bottom: 18px; width: 60px; height: 60px; }
+  #tZoom { right: max(18px, env(safe-area-inset-right)); bottom: 114px; width: 54px; height: 54px; display: none; }
+  #touch.scoped #tZoom { display: block; }
+  #tBreath { left: max(18px, env(safe-area-inset-left)); bottom: 18px; width: 72px; height: 72px; }
+  #tPause { left: 50%; top: 8px; margin-left: -19px; width: 38px; height: 38px; font-size: 11px; letter-spacing: 0; }
+  #tDial { display: none; position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: 104px; width: 126px; height: 126px; }
+  #touch.dial #tDial { display: block; }
+  #tDial button { width: 40px; height: 40px; border-radius: 9px; font-size: 14px; letter-spacing: 0; }
+  body.touch #hud .box { padding: 10px 14px; transform: scale(.72); }
+  body.touch #hud .tl { transform-origin: top left; left: env(safe-area-inset-left); }
+  body.touch #hud .tr { transform-origin: top right; right: env(safe-area-inset-right); }
+  body.touch #hud .bl { transform-origin: bottom left; left: calc(max(18px, env(safe-area-inset-left)) + 84px); }
+  body.touch #hud .br { transform-origin: bottom right; right: calc(max(18px, env(safe-area-inset-right)) + 170px); }
+  body.touch .help, body.touch #dot { display: none !important; }
+  body.touch #msg { bottom: 30%; font-size: 15px; }
+  body.touch #toast { top: 54px; font-size: 11px; }
+  #rotate { display: none; position: fixed; inset: 0; z-index: 50; align-items: center; justify-content: center; text-align: center; padding: 30px; background: #1b1d1a; font-size: 18px; font-weight: 300; letter-spacing: .06em; line-height: 1.5; }
+  @media (orientation: portrait) { body.touch #rotate { display: flex; } }
+  @media (max-height: 520px) {
+    #overlay { align-items: flex-start; }
+    #panel { margin: 8px 8px 0; padding: 16px 22px 14px; max-height: calc(100vh - 52px); max-height: calc(100dvh - 52px); }
+    #panel h1 { font-size: 26px; } #panel .sub { margin: 2px 0 10px; } #panel ul { font-size: 13px; } #panel .hint { margin-top: 9px; }
+    .choice { padding: 10px 14px; } .choice .name { font-size: 19px; margin-bottom: 4px; } .choice p { font-size: 12.5px; margin-bottom: 4px; }
+    #switch { bottom: 7px; left: 12px; transform: none; padding: 5px 12px; font-size: 11px; } #ad { bottom: 13px; right: 12px; transform: none; font-size: 11px; }
+  }
   #quality, #mood, #mode, #player { cursor: pointer; text-decoration: underline; }
   #ad { position: absolute; bottom: 24px; right: 26px; font-size: 12px; letter-spacing: .06em; color: #e9e4d6; opacity: .7; text-decoration: none; cursor: pointer; }
   body:not(.playing) #hud .br { visibility: hidden; }   /* sonst liegt der Link auf der Anzeige unten rechts */
@@ -108,6 +143,15 @@
   <div id="mark">▼</div>
 </div>
 
+<div id="touch">
+  <button id="tPause">II</button>
+  <button id="tBreath">Atem</button>
+  <div id="tDial"><button data-k="ArrowUp" style="left:43px;top:0">▲</button><button data-k="ArrowLeft" style="left:0;top:43px">◀</button><button data-k="KeyX" style="left:43px;top:43px">0</button><button data-k="ArrowRight" style="left:86px;top:43px">▶</button><button data-k="ArrowDown" style="left:43px;top:86px">▼</button></div>
+  <button id="tZoom">Zoom</button>
+  <button id="tScope">ZF</button>
+  <button id="tFire">Feuer</button>
+</div>
+<div id="rotate">Bitte das Gerät quer halten.<br>Zen Sniper spielt sich im Querformat.</div>
 <div id="note"></div>
 <div id="overlay"><div id="panel"><h1>Zen Sniper</h1><p class="sub">Lädt …</p></div><div id="switch">Version wechseln</div><a id="ad" href="https://cambiora.com" target="_blank" rel="noopener">Auch vom Autor: <b>Cambiora</b>, der Währungsrechner ↗</a></div>
 
@@ -141,7 +185,49 @@ window.__zenLoaded = true;
 
 // ================================================================ Grafikstufe, Ladeanzeige, Bildrate
 // Grafik «niedrig» für schwächere Rechner: keine Schatten, einfache Auflösung, gröberes Gelände, ein Drittel des Grases.
-const LOW = (() => { try { return localStorage.getItem('zenSniperQuality') === 'low'; } catch (e) { return false; } })();
+// Handy oder Tablet: Finger statt Maus. ?touch=1 in der Adresse erzwingt die Tasten zum Ausprobieren am Rechner.
+const TOUCH = /[?&]touch=1/.test(location.search) || (window.matchMedia && matchMedia('(pointer: coarse)').matches);
+if (TOUCH) document.body.classList.add('touch');
+// Ohne gespeicherte Wahl starten Handys mit niedriger Grafikstufe
+const LOW = (() => { try { const q = localStorage.getItem('zenSniperQuality'); return q ? q === 'low' : TOUCH; } catch (e) { return TOUCH; } })();
+// Steuerung mit dem Finger: Wischen auf dem Bild zielt, die Tasten in #touch ersetzen Maustasten, Mausrad und Tastatur.
+// g: { S, fire, pause, look(dx, dy), zooms (Anzahl Zoomstufen), dial (Verstellung am Zielfernrohr vorhanden) }
+// recent() meldet, ob gerade ein Finger im Spiel war; dann werden die nachgeahmten Mausereignisse des Browsers übergangen.
+const TAP = TOUCH ? 'Tippen' : 'Klicken';
+const touchHelp = dial => '<h2>Steuerung</h2><ul><li>Auf dem Bild wischen: zielen · <b>Feuer</b>: schiessen</li><li><b>ZF</b>: Zielfernrohr ein und aus · <b>Zoom</b>: Vergrösserung wechseln</li><li><b>Atem</b> gedrückt halten: ruhiger zielen · <b>II</b>: Pause</li>' +
+  (dial ? '<li>Pfeiltasten links: Höhe und Seite am Zielfernrohr verstellen, <b>0</b> setzt zurück</li>' : '') + '</ul>';
+function setupTouch(g) {
+  let last = -1e9, aimId = null, ax = 0, ay = 0;
+  const box = document.getElementById('touch'), canvas = document.getElementById('c'), el = id => document.getElementById(id);
+  const mark = e => { if (e.pointerType !== 'mouse') { last = performance.now(); document.body.classList.add('touch'); } };
+  window.addEventListener('pointerdown', mark, true); window.addEventListener('pointermove', mark, true);
+  const key = (type, code) => document.dispatchEvent(new KeyboardEvent(type, { code }));
+  canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' || aimId !== null) return; aimId = e.pointerId; ax = e.clientX; ay = e.clientY; e.preventDefault(); });
+  canvas.addEventListener('pointermove', e => { if (e.pointerId !== aimId) return; g.look((e.clientX - ax) * 1.1, (e.clientY - ay) * 1.1); ax = e.clientX; ay = e.clientY; e.preventDefault(); });
+  const up = e => { if (e.pointerId === aimId) aimId = null; };
+  window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  const press = (b, down, release) => {
+    b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); b.classList.add('on'); down(); });
+    const off = e => { if (!b.classList.contains('on')) return; b.classList.remove('on'); if (release) release(); };
+    b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
+    b.addEventListener('contextmenu', e => e.preventDefault());
+    b.addEventListener('mousedown', e => e.stopPropagation());   // ein Mausklick auf die Taste soll nicht zugleich schiessen
+  };
+  press(el('tFire'), () => g.fire());
+  press(el('tScope'), () => { if (g.S.state === 'playing') g.S.scoped = !g.S.scoped; });
+  press(el('tZoom'), () => { g.S.zi = (g.S.zi + 1) % g.zooms; });
+  press(el('tBreath'), () => key('keydown', 'Space'), () => key('keyup', 'Space'));
+  press(el('tPause'), () => g.pause());
+  for (const b of el('tDial').children) press(b, () => key('keydown', b.dataset.k));
+  box.classList.toggle('dial', !!g.dial);
+  setInterval(() => box.classList.toggle('scoped', !!g.S.scoped), 120);
+  // Vollbild im Querformat, wo der Browser es erlaubt (auf dem iPhone nicht)
+  el('overlay').addEventListener('click', () => {
+    if (!document.body.classList.contains('touch') || document.fullscreenElement) return;
+    try { const pr = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (pr && pr.then) pr.then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {})).catch(() => {}); } catch (e) {}
+  });
+  return { recent: () => performance.now() - last < 900 };
+}
 const note = (text, ms) => {
   const n = document.getElementById('note'); n.textContent = text; n.style.display = text ? 'block' : 'none';
   clearTimeout(note.timer); if (text && ms) note.timer = setTimeout(() => note(''), ms);
@@ -1203,19 +1289,19 @@ function startClassic() {
     const rules = '<h2>Faustregeln · Gewehr auf 100 m eingeschossen</h2><ul><li>Kugelfall: <b>5 Strich</b> höher halten je 100 m über 100 m</li><li>Wind: <b>0.5 Strich</b> gegen den Wind je 1 m/s und 100 m</li></ul>';
     if (mode === 'menu') {
       p.innerHTML = '<h1>' + GAME_NAME + '</h1><p class="sub">Ruhig atmen. Wind lesen. Ein Schuss.</p>' +
-        '<h2>Steuerung</h2><ul><li>Maus: zielen · Linksklick: schiessen</li><li>Rechtsklick: Zielfernrohr · Mausrad: Zoom</li><li><kbd>Shift</kbd> oder <kbd>Leertaste</kbd> halten: Atem anhalten</li><li><kbd>M</kbd>: Ton · <kbd>Esc</kbd>: Pause</li></ul>' +
+        (TOUCH ? touchHelp(false) : '<h2>Steuerung</h2><ul><li>Maus: zielen · Linksklick: schiessen</li><li>Rechtsklick: Zielfernrohr · Mausrad: Zoom</li><li><kbd>Shift</kbd> oder <kbd>Leertaste</kbd> halten: Atem anhalten</li><li><kbd>M</kbd>: Ton · <kbd>Esc</kbd>: Pause</li></ul>') +
         rules +
         '<h2>Modus · ' + MODE.label + '</h2><ul>' + MODE.rules + '</ul>' +
         boardHtml(BASE, -1, 5) +
-        '<div class="go">Klicken zum Start</div>';
+        '<div class="go">' + TAP + ' zum Start</div>';
     } else if (mode === 'pause') {
-      p.innerHTML = '<h1>Pause</h1><p class="sub">' + MODE.label + ' · Stufe ' + S.level + ' · ' + L.dist + ' m</p>' + rules + '<div class="go">Klicken zum Fortsetzen</div>';
+      p.innerHTML = '<h1>Pause</h1><p class="sub">' + MODE.label + ' · Stufe ' + S.level + ' · ' + L.dist + ' m</p>' + rules + '<div class="go">' + TAP + ' zum Fortsetzen</div>';
     } else {
       const rec = S.score > 0 && S.score >= best.score;
       p.innerHTML = '<h1>' + (MODE.time && S.timeLeft <= 0 ? 'Zeit abgelaufen' : 'Serie beendet') + '</h1><p class="sub">' + (rec ? 'Neuer Rekord.' : 'Ausatmen. Nochmal.') + '</p>' +
         '<div class="stats"><div><div class="lbl">Punkte</div><div class="val">' + S.score + '</div></div><div><div class="lbl">Treffer</div><div class="val">' + S.hits + ' / ' + S.shots + '</div></div><div><div class="lbl">Weitestes Ziel</div><div class="val">' + (S.hits ? S.maxDist + ' m' : '–') + '</div></div></div>' +
         boardHtml(BASE, S.rank, 10) +
-        '<div class="go">Klicken für eine neue Serie</div>';
+        '<div class="go">' + TAP + ' für eine neue Serie</div>';
     }
     $('overlay').style.display = 'flex'; overlayAt = performance.now();
     document.body.classList.remove('playing');
@@ -1233,7 +1319,7 @@ function startClassic() {
     if (ac) ac.suspend();                              // in der Pause ist nichts zu hören, auch kein Wind; resume() weckt den Ton wieder
   }
   function resume() {
-    initAudio(); requestLock();
+    initAudio(); if (!touch.recent()) requestLock();
     if (S.state === 'menu' || S.state === 'over') newGame();
     S.state = 'playing'; ignoreMoveUntil = performance.now() + 150;
     $('overlay').style.display = 'none'; $('hud').style.display = 'block';
@@ -1250,16 +1336,16 @@ function startClassic() {
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
   window.addEventListener('blur', () => { S.holding = false; });
-  document.addEventListener('mousemove', e => {
+  document.addEventListener('mousemove', e => { if (!touch.recent()) look(e.movementX || 0, e.movementY || 0); });
+  function look(mx, my) {                              // Blick um mx, my Bildpunkte drehen (Maus oder Finger)
     if (S.state !== 'playing' || S.camMode !== 'player' || performance.now() < ignoreMoveUntil) return;
-    const mx = e.movementX || 0, my = e.movementY || 0;
     if (Math.abs(mx) > 250 || Math.abs(my) > 250) return;   // Ausreisser mancher Browser bei Pointer Lock
     const sens = 0.0022 * (cam.fov / BASE_FOV) * (S.scoped ? 0.6 : 1);
     S.yaw = clamp(S.yaw - mx * sens, -0.7, 0.7);
     S.pitch = clamp(S.pitch - my * sens, -0.2, 0.4);
-  });
+  }
   document.addEventListener('mousedown', e => {
-    if (S.state !== 'playing') return;
+    if (S.state !== 'playing' || touch.recent()) return;
     if (!locked) requestLock();
     if (e.button === 0) fire();
     else if (e.button === 2) { S.scoped = !S.scoped; }
@@ -1277,6 +1363,7 @@ function startClassic() {
     else if (e.code === 'Escape' && !locked) pause();
   });
   document.addEventListener('keyup', e => { if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'Space') S.holding = false; });
+  const touch = setupTouch({ S, fire, pause, look, zooms: ZOOMS.length, dial: false });
 
   // ---------------------------------------------------------------- Schleife
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
@@ -2031,19 +2118,19 @@ function startValley() {
       '<li>Statt vorzuhalten: mit den <kbd>Pfeiltasten</kbd> Höhe und Seite am Zielfernrohr verstellen und mittig zielen.</li></ul>';
     if (mode === 'menu') {
       p.innerHTML = '<h1>' + GAME_NAME + '</h1><p class="sub">Ruhig atmen. Wind lesen. Ein Schuss.</p>' +
-        '<h2>Steuerung</h2><ul><li>Maus: zielen · Linksklick: schiessen</li><li>Rechtsklick: Zielfernrohr · Mausrad: Zoom</li><li><kbd>Shift</kbd> oder <kbd>Leertaste</kbd> halten: Atem anhalten</li><li><kbd>X</kbd>: Verstellung zurücksetzen · <kbd>M</kbd>: Ton · <kbd>Esc</kbd>: Pause</li></ul>' +
+        (TOUCH ? touchHelp(true) : '<h2>Steuerung</h2><ul><li>Maus: zielen · Linksklick: schiessen</li><li>Rechtsklick: Zielfernrohr · Mausrad: Zoom</li><li><kbd>Shift</kbd> oder <kbd>Leertaste</kbd> halten: Atem anhalten</li><li><kbd>X</kbd>: Verstellung zurücksetzen · <kbd>M</kbd>: Ton · <kbd>Esc</kbd>: Pause</li></ul>') +
         rules +
         '<h2>Modus · ' + MODE.label + '</h2><ul>' + MODE.rules + '<li>Das bemalte Ziel mit dem orangen Wimpel ist das aktuelle.</li></ul>' +
         boardHtml(BASE, -1, 5) +
-        '<div class="go">Klicken zum Start</div>';
+        '<div class="go">' + TAP + ' zum Start</div>';
     } else if (mode === 'pause') {
-      p.innerHTML = '<h1>Pause</h1><p class="sub">' + MODE.label + ' · Stufe ' + S.level + ' · ' + L.dist + ' m</p>' + rules + '<div class="go">Klicken zum Fortsetzen</div>';
+      p.innerHTML = '<h1>Pause</h1><p class="sub">' + MODE.label + ' · Stufe ' + S.level + ' · ' + L.dist + ' m</p>' + rules + '<div class="go">' + TAP + ' zum Fortsetzen</div>';
     } else {
       const rec = S.score > 0 && S.score >= best.score;
       p.innerHTML = '<h1>' + (MODE.time && S.timeLeft <= 0 ? 'Zeit abgelaufen' : 'Serie beendet') + '</h1><p class="sub">' + (rec ? 'Neuer Rekord.' : 'Ausatmen. Nochmal.') + '</p>' +
         '<div class="stats"><div><div class="lbl">Punkte</div><div class="val">' + S.score + '</div></div><div><div class="lbl">Treffer</div><div class="val">' + S.hits + ' / ' + S.shots + '</div></div><div><div class="lbl">Weitestes Ziel</div><div class="val">' + (S.hits ? S.maxDist + ' m' : '–') + '</div></div></div>' +
         boardHtml(BASE, S.rank, 10) +
-        '<div class="go">Klicken für eine neue Serie</div>';
+        '<div class="go">' + TAP + ' für eine neue Serie</div>';
     }
     $('overlay').style.display = 'flex'; overlayAt = performance.now();
     document.body.classList.remove('playing');
@@ -2061,7 +2148,7 @@ function startValley() {
     if (ac) ac.suspend();                              // in der Pause ist nichts zu hören, auch kein Wind; resume() weckt den Ton wieder
   }
   function resume() {
-    initAudio(); requestLock();
+    initAudio(); if (!touch.recent()) requestLock();
     if (S.state === 'menu' || S.state === 'over') newGame();
     S.state = 'playing'; ignoreMoveUntil = performance.now() + 150;
     $('overlay').style.display = 'none'; $('hud').style.display = 'block';
@@ -2078,16 +2165,16 @@ function startValley() {
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
   window.addEventListener('blur', () => { S.holding = false; });
-  document.addEventListener('mousemove', e => {
+  document.addEventListener('mousemove', e => { if (!touch.recent()) look(e.movementX || 0, e.movementY || 0); });
+  function look(mx, my) {                              // Blick um mx, my Bildpunkte drehen (Maus oder Finger)
     if (S.state !== 'playing' || S.camMode !== 'player' || performance.now() < ignoreMoveUntil) return;
-    const mx = e.movementX || 0, my = e.movementY || 0;
     if (Math.abs(mx) > 250 || Math.abs(my) > 250) return;   // Ausreisser mancher Browser bei Pointer Lock
     const sens = S.scoped ? 0.0022 * 0.62 / S.zoomCur : 0.0022;
     S.yaw = clamp(S.yaw - mx * sens, -0.9, 0.9);
     S.pitch = clamp(S.pitch - my * sens, -0.45, 0.35);
-  });
+  }
   document.addEventListener('mousedown', e => {
-    if (S.state !== 'playing') return;
+    if (S.state !== 'playing' || touch.recent()) return;
     if (!locked) requestLock();
     if (e.button === 0) fire();
     else if (e.button === 2) { S.scoped = !S.scoped; }
@@ -2112,6 +2199,7 @@ function startValley() {
     else if (e.code === 'Escape' && !locked) pause();
   });
   document.addEventListener('keyup', e => { if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'Space') S.holding = false; });
+  const touch = setupTouch({ S, fire, pause, look, zooms: ZOOMS.length, dial: true });
 
   // ---------------------------------------------------------------- Schleife
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
@@ -2284,10 +2372,10 @@ function startValley() {
   el('panel').innerHTML = '<h1>Zen Sniper</h1><p class="sub">Welche Version möchtest du spielen?</p><div class="choices">' +
     '<div class="choice" data-v="1"><h3>Version 1</h3><div class="name">Schiessstand</div><p>Flache Bahn mit Kugelfang. Starker Kugelfall und Wind schon auf kurze Distanz, du hältst über die Strichmarken vor. Lädt rund 12 MB.</p><p class="rec" id="rec1"></p></div>' +
     '<div class="choice" data-v="2"><h3>Version 2</h3><div class="name">Bergtal</div><p>Tal mit Bergen und See in realistischer Grafik. Kugelfall wie bei einem echten Gewehr, Ziele bis 1500 m, Höhe und Seite am Zielfernrohr verstellbar. Lädt rund 19 MB.</p><p class="rec" id="rec2"></p></div>' +
-    '</div><p class="hint">Auch mit den Tasten 1 und 2. Wechseln kannst du später über «Version wechseln».</p>' +
-    '<p class="hint">Modus: <span id="mode"></span> (Taste S) · Name für die Bestenliste: <span id="player"></span> (Taste N)</p>' +
-    '<p class="hint">Wetter: <span id="mood"></span> (Taste W). Ändert Licht, Sicht und Luftflimmern, nicht die Flugbahn.</p>' +
-    '<p class="hint">Grafik: <span id="quality"></span> (Taste G). «Niedrig» für schwächere Rechner: keine Schatten, weniger Gras.</p>';
+    '</div><p class="hint"><span class="key">Auch mit den Tasten 1 und 2. </span>Wechseln kannst du später über «Version wechseln».</p>' +
+    '<p class="hint">Modus: <span id="mode"></span><span class="key"> (Taste S)</span> · Name für die Bestenliste: <span id="player"></span><span class="key"> (Taste N)</span></p>' +
+    '<p class="hint">Wetter: <span id="mood"></span><span class="key"> (Taste W)</span>. Ändert Licht, Sicht und Luftflimmern, nicht die Flugbahn.</p>' +
+    '<p class="hint">Grafik: <span id="quality"></span><span class="key"> (Taste G)</span>. «Niedrig» für schwächere Rechner: keine Schatten, weniger Gras.</p>';
   // Spielmodus und Name: der Rekord auf den Karten gehört zum gewählten Modus
   const modeKeys = Object.keys(MODES);
   { const k = store.get('zenSniperMode'); if (modeKeys.includes(k)) MODE_KEY = k; const n = store.get('zenSniperName'); if (typeof n === 'string') PLAYER = n; }
